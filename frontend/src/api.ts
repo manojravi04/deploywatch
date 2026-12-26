@@ -9,6 +9,7 @@ export type MonitorInput = {
   expected_status_max: number
   consecutive_failures_to_open: number
   consecutive_successes_to_close: number
+  public: boolean
 }
 
 export type Check = {
@@ -19,7 +20,11 @@ export type Check = {
   error_code: string | null
 }
 
-export type Monitor = MonitorInput & { id: number; enabled: boolean; last_check: Check | null }
+export type Monitor = MonitorInput & {
+  id: number
+  enabled: boolean
+  last_check: Check | null
+}
 
 export type Incident = {
   id: number
@@ -31,7 +36,12 @@ export type Incident = {
   error_code: string | null
 }
 
-export type Alert = { id: number; kind: 'OPENED' | 'RESOLVED'; incident: Incident }
+export type Alert = {
+  id: number
+  kind: 'OPENED' | 'RESOLVED'
+  webhook_status: 'PENDING' | 'SENT' | 'FAILED' | null
+  incident: Incident
+}
 
 export type Page<T> = { items: T[]; total: number }
 
@@ -63,6 +73,12 @@ export type Overview = {
   worker_last_seen_at: string | null
   monitors: Record<MonitorState, number>
   open_incidents: number
+}
+
+export type PublicStatus = {
+  worker_healthy: boolean
+  monitors: { name: string; state: MonitorState; up: number; down: number }[]
+  incidents: { monitor_name: string; opened_at: string; resolved_at: string | null }[]
 }
 
 export class ApiError extends Error {

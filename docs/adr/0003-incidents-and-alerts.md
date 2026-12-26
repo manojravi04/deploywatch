@@ -34,14 +34,13 @@ count.** Otherwise one failure before a month-long pause and one after it would
 look like a month-long outage. An incident that is already open stays open until
 new checks succeed.
 
-**Alerts are shown in the app only.** Each is a row in `alerts` with a read
-time. Email or webhook delivery can be added later as a process that reads this
-table, without changing how incidents work. Delivery columns such as attempt
-counts are left out until something uses them.
+**Alerts are rows in a table.** Each has a read time for the app. Delivery to
+other places reads the same table, so it does not affect how incidents work.
+[ADR 0004](0004-webhooks-cleanup-status-page.md) adds webhooks this way.
 
 ## Known limits
 
 - If the worker is down between two failures, they still count as consecutive.
   The gap is visible in the check history.
 - `check_results` rows that opened or resolved an incident cannot be deleted
-  while the incident exists. A future cleanup job must skip them.
+  while the incident exists. The cleanup skips them.

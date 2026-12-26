@@ -27,11 +27,12 @@ export function Alerts() {
           <div>
             <h2 className="font-semibold">New alerts ({data?.total})</h2>
             <ul className="mt-1 max-h-40 overflow-y-auto text-sm">
-              {alerts.map(({ id, kind, incident }) => (
+              {alerts.map(({ id, kind, webhook_status, incident }) => (
                 <li key={id}>
                   {kind === 'OPENED'
                     ? `${incident.monitor_name} is down: ${describe(incident)}`
                     : `${incident.monitor_name} has recovered`}
+                  {webhook_status === 'FAILED' && ' (webhook not delivered)'}
                 </li>
               ))}
             </ul>

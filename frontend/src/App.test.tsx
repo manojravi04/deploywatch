@@ -15,6 +15,7 @@ const input = {
   expected_status_max: 299,
   consecutive_failures_to_open: 2,
   consecutive_successes_to_close: 2,
+  public: false,
 }
 const monitor = { ...input, id: 7, enabled: true, last_check: null }
 const noContent = () => new Response(null, { status: 204 })
@@ -186,16 +187,16 @@ test('incidents show their cause and how long they lasted', async () => {
 test('alerts can be marked as read up to the newest one shown', async () => {
   const { routes, sent } = renderApp({
     'GET /alerts?limit=100': list(
-      { id: 9, kind: 'RESOLVED', incident },
+      { id: 9, kind: 'RESOLVED', webhook_status: 'FAILED', incident },
       { id: 8, kind: 'OPENED', incident },
     ),
     'POST /alerts/read': noContent,
   })
   expect(await screen.findByText('Demo is down: HTTP 503')).toBeVisible()
-  expect(screen.getByText('Demo has recovered')).toBeVisible()
+  expect(screen.getByText('Demo has recovered (webhook not delivered)')).toBeVisible()
   routes['GET /alerts?limit=100'] = list()
   fireEvent.click(screen.getByRole('button', { name: 'Mark as read' }))
-  await waitFor(() => expect(screen.queryByText('Demo has recovered')).not.toBeInTheDocument())
+  await waitFor(() => expect(screen.queryByText(/Demo has recovered/)).not.toBeInTheDocument())
   expect(sent('POST')).toEqual([['/api/v1/alerts/read', { up_to_id: 9 }]])
 })
 
@@ -295,6 +296,42 @@ test.each([
   [99_999, 1, '99.99% availability: 99,999 of 100,000 checks succeeded.'],
 ])('availability of %i up and %i down', (up, down, expected) => {
   expect(availability({ up, down })).toBe(expected)
+})
+
+test('making a monitor public is sent with the form', async () => {
+  const { sent } = renderApp({
+    'GET /monitors?limit=100': list(monitor),
+    'PATCH /monitors/7': () => Response.json(monitor),
+  })
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit Demo' }))
+  fireEvent.click(screen.getByRole('checkbox', { name: /public status page/ }))
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() =>
+    expect(sent('PATCH')).toEqual([['/api/v1/monitors/7', { ...input, public: true }]]),
+  )
+})
+
+const service = { name: 'Shop', state: 'up', up: 20, down: 0 }
+
+test.each([
+  [true, [service], 'All services are up'],
+  [true, [service, { ...service, state: 'down' }], 'Some services are down'],
+  [true, [service, { ...service, state: 'paused' }], 'Some services are not being checked'],
+  [false, [service], /Current state unknown/],
+  [true, [], 'No services are published here.'],
+])('the status page needs no login (%#)', async (worker_healthy, monitors, expected) => {
+  renderApp(
+    {
+      // Any other request, such as a session check, would fail the test.
+      'GET /session': () => {
+        throw new Error('The status page must not ask for a session')
+      },
+      'GET /status': () => Response.json({ worker_healthy, monitors, incidents: [] }),
+    },
+    '/status',
+  )
+  expect(await screen.findByText(expected)).toBeVisible()
+  expect(screen.queryByRole('navigation')).not.toBeInTheDocument()
 })
 
 test('pausing sends only the enabled flag and updates the row', async () => {

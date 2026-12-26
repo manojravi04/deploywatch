@@ -1,0 +1,13 @@
+{
+  "name": "DeployWatch demo",
+  "image": "mcr.microsoft.com/devcontainers/base:ubuntu-24.04",
+  "features": {
+    "ghcr.io/devcontainers/features/docker-in-docker:2": {}
+  },
+  "postCreateCommand": "test -f .env || cp .env.example .env",
+  "postStartCommand": "docker compose -f docker-compose.demo.yml up --build --wait",
+  "forwardPorts": [8080],
+  "portsAttributes": {
+    "8080": { "label": "DeployWatch (password: local-dev-only)", "onAutoForward": "openBrowser" }
+  }
+}

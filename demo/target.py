@@ -1,7 +1,7 @@
 """A service you can break on purpose.
 
 Switch it with POST /mode/healthy, /mode/error or /mode/slow. /flaky ignores the mode and fails
-for two minutes out of every ten.
+for two minutes out of every ten. POST /webhook prints what it receives.
 """
 
 import time
@@ -22,6 +22,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         global mode
+        if self.path == "/webhook":
+            body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            print("webhook", self.headers.get("Idempotency-Key"), body.decode())
+            return self.reply(200, "received")
         requested = self.path.removeprefix("/mode/")
         if requested not in MODES:
             return self.reply(404, f"Use POST /mode/ followed by one of {MODES}")

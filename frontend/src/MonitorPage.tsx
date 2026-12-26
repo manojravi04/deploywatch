@@ -126,6 +126,7 @@ function MonitorDetails({ id }: { id: string }) {
     ['Timeout', `${monitor.timeout_ms.toLocaleString()} ms`],
     ['Healthy status', `${monitor.expected_status_min}–${monitor.expected_status_max}`],
     ['Incident opens after', `${monitor.consecutive_failures_to_open} failures in a row`],
+    ['Public status page', monitor.public ? 'Shown' : 'Not shown'],
     ['Resolves after', `${monitor.consecutive_successes_to_close} successes in a row`],
   ]
   return (

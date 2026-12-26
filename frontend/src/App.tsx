@@ -8,6 +8,7 @@ import { MonitorPage } from './MonitorPage'
 import { Monitors } from './Monitors'
 import { OverviewPage } from './OverviewPage'
 import { WorkerWarning } from './status'
+import { StatusPage } from './StatusPage'
 import { Button, ErrorMessage, focus, PageTitle, TextLink } from './ui'
 
 async function isLoggedIn() {
@@ -52,6 +53,7 @@ function Layout() {
             </NavLink>
           ))}
         </nav>
+        <TextLink to="/status">Public status page</TextLink>
         <div className="ml-auto md:mt-4 md:ml-0">
           <Button onClick={() => logout.mutate()} disabled={logout.isPending}>
             Log out
@@ -78,6 +80,15 @@ function NotFound() {
 }
 
 export function App() {
+  return (
+    <Routes>
+      <Route path="status" element={<StatusPage />} />
+      <Route path="*" element={<AdminApp />} />
+    </Routes>
+  )
+}
+
+function AdminApp() {
   const session = useQuery({ queryKey: ['session'], queryFn: isLoggedIn })
 
   if (session.data) {

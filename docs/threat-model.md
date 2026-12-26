@@ -30,6 +30,16 @@ listed name controls where those checks go.
 | Example secrets used in public | With `COOKIE_SECURE=true`, the app refuses to start with them. |
 | A compromised container | In the production setup, everything except the database runs without root, extra privileges or a writable file system. |
 
+## Public status page
+
+It shows only monitors that were made public, without URLs or error details.
+Responses are cached for 10 seconds, which limits the load visitors can cause.
+
+## Webhook
+
+The URL comes from the environment and is not logged. Requests are not signed, so
+a receiver should use a secret, hard-to-guess URL.
+
 ## Not covered
 
 - Any public host and any port can be monitored. A public demo must also

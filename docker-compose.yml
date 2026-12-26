@@ -53,6 +53,8 @@ services:
       <<: *backend-environment
       # Private addresses are blocked, except for the demo service.
       ALLOWED_PRIVATE_HOSTS: '["demo"]'
+      WEBHOOK_URL: ${WEBHOOK_URL:-}
+      RETENTION_DAYS: ${RETENTION_DAYS:-30}
     depends_on:
       # The API applies migrations before it becomes healthy.
       api:

@@ -42,6 +42,17 @@ for (const [device, viewport] of Object.entries({
   })
 }
 
+test('visitors can read the status page without logging in', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 700 })
+  await page.goto('/status')
+  await expect(page.getByRole('row', { name: /Demo service.*Up/ }).first()).toBeVisible()
+  await expect(page.getByText('demo:9000')).toHaveCount(0)
+  await expectAccessible(page)
+  await expectNoSidewaysScroll(page)
+  await page.goto('/monitors')
+  await expect(page.getByLabel('Administrator password')).toBeVisible()
+})
+
 test('a monitor can be added using only the keyboard', async ({ page }) => {
   await page.goto('/monitors')
   await page.getByLabel('Administrator password').waitFor()
