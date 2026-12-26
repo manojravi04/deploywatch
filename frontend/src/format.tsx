@@ -23,3 +23,15 @@ export function duration(start: string, end: string) {
   if (hours < 24) return `${hours} h ${minutes % 60} min`
   return `${Math.floor(hours / 24)} d ${hours % 24} h`
 }
+
+const MINIMUM_CHECKS = 10
+
+/** Always gives the counts, so a percentage is never read without knowing what it is based on. */
+export function availability({ up, down }: { up: number; down: number }) {
+  const total = up + down
+  if (total === 0) return 'No checks in this period.'
+  const counts = `${up.toLocaleString()} of ${total.toLocaleString()} checks succeeded`
+  if (total < MINIMUM_CHECKS) return `${counts}. Too few for a percentage.`
+  // Rounded down, so 100% always means that every check succeeded.
+  return `${Math.floor((up / total) * 10_000) / 100}% availability: ${counts}.`
+}

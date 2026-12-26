@@ -15,6 +15,7 @@ from app.config import settings
         ("DELETE", "/monitors/1"),
         ("GET", "/monitors/1/checks"),
         ("GET", "/monitors/1/incidents"),
+        ("GET", "/monitors/1/history"),
         ("GET", "/incidents"),
         ("GET", "/alerts"),
         ("POST", "/alerts/read"),

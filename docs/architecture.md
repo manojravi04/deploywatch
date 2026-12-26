@@ -30,6 +30,15 @@ check leaves a gap in the history.
 
 The [threat model](threat-model.md) covers which addresses can be checked.
 
+## How history is summarized
+
+`/api/v1/monitors/{id}/history` groups checks into equal periods for the last
+hour, 24 hours or 7 days. Each period covers at least two check intervals, so
+normal scheduling delays do not look like gaps in monitoring. Periods without
+checks are returned as empty rather than skipped. Everything is calculated from
+the stored checks on each request, so there are no separate totals to keep in
+sync.
+
 ## Health endpoints
 
 | Endpoint | Answers | Does not answer |

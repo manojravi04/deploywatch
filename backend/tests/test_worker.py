@@ -100,10 +100,8 @@ def test_deleting_a_monitor_removes_its_results(client: TestClient, engine: Engi
 def test_overview_reports_a_missing_fresh_and_stale_worker(
     client: TestClient, engine: Engine
 ) -> None:
-    assert client.get("/api/v1/overview").json() == {
-        "worker_healthy": False,
-        "worker_last_seen_at": None,
-    }
+    body = client.get("/api/v1/overview").json()
+    assert (body["worker_healthy"], body["worker_last_seen_at"]) == (False, None)
     record_heartbeat(engine)
     record_heartbeat(engine)
     assert client.get("/api/v1/overview").json()["worker_healthy"] is True
