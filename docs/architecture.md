@@ -41,6 +41,11 @@ check leaves a gap in the history.
 
 The [threat model](threat-model.md) covers which addresses can be checked.
 
+## Other worker tasks
+
+Next to the checks, the worker sends due webhooks and deletes old check results.
+Both run separately, so a slow receiver or a long cleanup does not delay checks.
+
 ## How history is summarized
 
 `/api/v1/monitors/{id}/history` groups checks into equal periods for the last
@@ -72,3 +77,4 @@ without a matching migration.
 - [ADR 0001: architecture](adr/0001-architecture.md)
 - [ADR 0002: login and deletion](adr/0002-login-and-deletion.md)
 - [ADR 0003: incidents and alerts](adr/0003-incidents-and-alerts.md)
+- [ADR 0004: webhooks, cleanup and the status page](adr/0004-webhooks-cleanup-status-page.md)

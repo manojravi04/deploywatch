@@ -3,6 +3,7 @@ from datetime import datetime, timedelta
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 from sqlalchemy import and_, func, select
+from sqlalchemy.orm import Session
 
 from app.auth import require_admin
 from app.db import SessionDep
@@ -32,13 +33,21 @@ class Overview(BaseModel):
     open_incidents: int
 
 
-@router.get("", responses={401: {"model": ErrorResponse}})
-def get_overview(session: SessionDep) -> Overview:
-    """While the worker is not healthy, the monitor counts are out of date."""
+OUTCOME_GROUPS = {"UP": "up", "DOWN": "down", "ERROR": "not_checked", None: "waiting"}
+
+
+def worker_status(session: Session) -> tuple[bool, datetime | None, datetime]:
+    """Whether the worker is running, when it last reported, and the database's current time."""
     last_seen, now = session.execute(
         select(func.max(WorkerHeartbeat.last_seen_at), func.now())
     ).one()
-    groups = {"UP": "up", "DOWN": "down", "ERROR": "not_checked", None: "waiting"}
+    return last_seen is not None and now - last_seen < WORKER_STALE_AFTER, last_seen, now
+
+
+@router.get("", responses={401: {"model": ErrorResponse}})
+def get_overview(session: SessionDep) -> Overview:
+    """While the worker is not healthy, the monitor counts are out of date."""
+    healthy, last_seen, _ = worker_status(session)
     counts = dict.fromkeys(MonitorCounts.model_fields, 0)
     for enabled, outcome, count in session.execute(
         select(Monitor.enabled, CheckResult.outcome, func.count())
@@ -51,9 +60,9 @@ def get_overview(session: SessionDep) -> Overview:
         )
         .group_by(Monitor.enabled, CheckResult.outcome)
     ):
-        counts[groups[outcome] if enabled else "paused"] += count
+        counts[OUTCOME_GROUPS[outcome] if enabled else "paused"] += count
     return Overview(
-        worker_healthy=last_seen is not None and now - last_seen < WORKER_STALE_AFTER,
+        worker_healthy=healthy,
         worker_last_seen_at=last_seen,
         monitors=MonitorCounts(**counts),
         open_incidents=session.scalar(

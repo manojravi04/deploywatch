@@ -61,6 +61,7 @@ class MonitorInput(BaseModel):
     name: Name
     url: Url
     enabled: bool = True
+    public: bool = False
     interval_seconds: Interval = 60
     timeout_ms: Timeout = 5_000
     expected_status_min: Status = 200
@@ -83,6 +84,7 @@ class MonitorUpdate(BaseModel):
     name: Name | None = None
     url: Url | None = None
     enabled: bool | None = None
+    public: bool | None = None
     interval_seconds: Interval | None = None
     timeout_ms: Timeout | None = None
     expected_status_min: Status | None = None
@@ -113,6 +115,7 @@ class MonitorOut(BaseModel):
     name: str
     url: str
     enabled: bool
+    public: bool
     interval_seconds: int
     timeout_ms: int
     expected_status_min: int

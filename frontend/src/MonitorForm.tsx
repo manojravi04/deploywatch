@@ -11,6 +11,7 @@ const defaults: MonitorInput = {
   expected_status_max: 299,
   consecutive_failures_to_open: 2,
   consecutive_successes_to_close: 2,
+  public: false,
 }
 
 export function MonitorForm({ monitor, onClose }: { monitor?: Monitor; onClose: () => void }) {
@@ -24,7 +25,7 @@ export function MonitorForm({ monitor, onClose }: { monitor?: Monitor; onClose: 
     },
   })
   const values = monitor ?? defaults
-  const number = (name: keyof MonitorInput, label: string, min: number, max: number) => (
+  const number = (name: Exclude<keyof MonitorInput, 'public'>, label: string, min: number, max: number) => (
     <Field
       label={label}
       name={name}
@@ -41,10 +42,11 @@ export function MonitorForm({ monitor, onClose }: { monitor?: Monitor; onClose: 
       className="my-6 rounded border border-slate-300 p-4"
       onSubmit={(event) => {
         event.preventDefault()
-        const { name, url, ...numbers } = Object.fromEntries(new FormData(event.currentTarget))
+        const { name, url, public: isPublic, ...numbers } = Object.fromEntries(new FormData(event.currentTarget))
         save.mutate({
           name,
           url,
+          public: isPublic === 'on',
           ...Object.fromEntries(Object.entries(numbers).map(([key, value]) => [key, Number(value)])),
         })
       }}
@@ -68,6 +70,13 @@ export function MonitorForm({ monitor, onClose }: { monitor?: Monitor; onClose: 
         {number('consecutive_failures_to_open', 'Failures in a row to open an incident', 1, 10)}
         {number('consecutive_successes_to_close', 'Successes in a row to resolve it', 1, 10)}
       </div>
+      <label className="mt-4 flex items-start gap-2 text-sm">
+        <input type="checkbox" name="public" defaultChecked={values.public} className="mt-0.5" />
+        <span>
+          <span className="font-medium">Show on the public status page.</span> Anyone with the
+          address can see its name, state and incidents, but not its URL.
+        </span>
+      </label>
       <ErrorMessage error={save.error} />
       <div className="mt-4 flex gap-2">
         <Button type="submit" primary disabled={save.isPending}>

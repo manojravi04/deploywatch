@@ -32,6 +32,8 @@ class Monitor(Base):
     name: Mapped[str]
     url: Mapped[str]
     enabled: Mapped[bool]
+    # Shown on the status page, which needs no login.
+    public: Mapped[bool] = mapped_column(server_default=text("false"))
     interval_seconds: Mapped[int]
     timeout_ms: Mapped[int]
     expected_status_min: Mapped[int]
@@ -84,6 +86,9 @@ class Incident(Base):
             postgresql_where=text("resolved_at IS NULL"),
         ),
         Index("ix_incidents_history", "monitor_id", text("opened_at DESC")),
+        # Without these, deleting old check results would scan this table once per row.
+        Index("ix_incidents_trigger_check", "trigger_check_id"),
+        Index("ix_incidents_resolution_check", "resolution_check_id"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -108,6 +113,9 @@ class Alert(Base):
     __table_args__ = (
         UniqueConstraint("incident_id", "kind", name="uq_alerts_once_per_transition"),
         CheckConstraint("kind IN ('OPENED', 'RESOLVED')", name="ck_alerts_kind"),
+        CheckConstraint(
+            "webhook_status IN ('PENDING', 'SENT', 'FAILED')", name="ck_alerts_webhook_status"
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -115,6 +123,10 @@ class Alert(Base):
     kind: Mapped[str]
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     read_at: Mapped[datetime | None]
+    # Null if no webhook was set up when the alert was created.
+    webhook_status: Mapped[str | None]
+    webhook_attempts: Mapped[int] = mapped_column(server_default=text("0"))
+    webhook_next_at: Mapped[datetime | None]
 
     incident: Mapped[Incident] = relationship(lazy="joined", innerjoin=True)
 

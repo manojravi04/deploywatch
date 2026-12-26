@@ -44,6 +44,7 @@ class AlertOut(BaseModel):
     id: int
     kind: Literal["OPENED", "RESOLVED"]
     created_at: datetime
+    webhook_status: Literal["PENDING", "SENT", "FAILED"] | None
     incident: IncidentOut
 
 

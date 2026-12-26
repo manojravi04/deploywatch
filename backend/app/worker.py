@@ -4,6 +4,7 @@ import asyncio
 import logging
 import signal
 import socket
+import time
 from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 
@@ -12,15 +13,18 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.cleanup import delete_old_checks
 from app.config import settings
 from app.db import engine as default_engine
 from app.incident_engine import update_incident
 from app.models import CheckResult, Monitor, WorkerHeartbeat
 from app.probe import ProbeResult, probe
+from app.webhook import deliver_due
 
 logger = logging.getLogger(__name__)
 
 POLL_SECONDS = 1
+CLEANUP_SECONDS = 3600
 # shortcut: at most 10 checks at a time in one worker, raise it when checks start running late.
 MAX_CONCURRENT_CHECKS = 10
 
@@ -103,8 +107,20 @@ async def check(engine: Engine, monitor: Monitor) -> None:
         logger.exception("monitor=%s check lost", monitor.id)
 
 
+async def clean_up(engine: Engine) -> None:
+    try:
+        await asyncio.to_thread(
+            delete_old_checks, engine, datetime.now(UTC), settings.retention_days
+        )
+    except SQLAlchemyError:
+        logger.exception("Cleanup failed, retrying in an hour")
+
+
 async def run(engine: Engine, stop: asyncio.Event) -> None:
     running: set[asyncio.Task[None]] = set()
+    delivery = asyncio.create_task(deliver_due(engine))
+    cleanup = asyncio.create_task(clean_up(engine))
+    last_cleanup = time.monotonic()
     while not stop.is_set():
         try:
             await asyncio.to_thread(record_heartbeat, engine)
@@ -116,10 +132,14 @@ async def run(engine: Engine, stop: asyncio.Event) -> None:
                 task.add_done_callback(running.discard)
         except SQLAlchemyError:
             logger.exception("Database unavailable, retrying")
+        if delivery.done():
+            delivery = asyncio.create_task(deliver_due(engine))
+        if cleanup.done() and time.monotonic() - last_cleanup > CLEANUP_SECONDS:
+            cleanup = asyncio.create_task(clean_up(engine))
+            last_cleanup = time.monotonic()
         with suppress(TimeoutError):
             await asyncio.wait_for(stop.wait(), POLL_SECONDS)
-    if running:
-        await asyncio.wait(running)
+    await asyncio.wait({*running, delivery, cleanup})
 
 
 async def main() -> None:
