@@ -21,6 +21,21 @@ export type Check = {
 
 export type Monitor = MonitorInput & { id: number; enabled: boolean; last_check: Check | null }
 
+export type Incident = {
+  id: number
+  monitor_name: string
+  opened_at: string
+  resolved_at: string | null
+  http_status: number | null
+  error_code: string | null
+}
+
+export type Alert = { id: number; kind: 'OPENED' | 'RESOLVED'; incident: Incident }
+
+export type Page<T> = { items: T[]; total: number }
+
+export const REFRESH_MS = 5000
+
 export type Overview = { worker_healthy: boolean; worker_last_seen_at: string | null }
 
 export class ApiError extends Error {

@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta
 from typing import Annotated, Any, Literal, Self
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Path, Request
 from fastapi.exceptions import RequestValidationError
 from psycopg.errors import UniqueViolation
 from pydantic import (
@@ -22,6 +22,7 @@ from app.auth import require_admin
 from app.db import SessionDep
 from app.errors import ErrorResponse
 from app.models import CheckResult, Monitor
+from app.paging import POSTGRES_INT_MAX, Limit, Offset
 
 router = APIRouter(
     prefix="/monitors",
@@ -29,8 +30,6 @@ router = APIRouter(
     dependencies=[Depends(require_admin)],
     responses={401: {"model": ErrorResponse}, 422: {"model": ErrorResponse}},
 )
-
-POSTGRES_INT_MAX = 2**31 - 1
 
 
 def _plain_url(url: HttpUrl) -> HttpUrl:
@@ -144,8 +143,8 @@ def _find(
 
 
 MonitorDep = Annotated[Monitor, Depends(_find)]
-Limit = Annotated[int, Query(ge=1, le=100)]
-Offset = Annotated[int, Query(ge=0, le=POSTGRES_INT_MAX)]
+# After changing these, earlier results say nothing about the monitor as it is now.
+RESTARTS_EVIDENCE = ("url", "enabled", "expected_status_min", "expected_status_max")
 
 
 def _commit(session: Session) -> None:
@@ -214,7 +213,10 @@ def update_monitor(body: MonitorUpdate, monitor: MonitorDep, session: SessionDep
     # than from now, keeps repeated edits from causing overlapping checks.
     monitor.next_check_at += timedelta(seconds=merged.interval_seconds - monitor.interval_seconds)
     monitor.updated_at = func.now()
-    for field, value in merged.model_dump(mode="json").items():
+    values = merged.model_dump(mode="json")
+    if any(getattr(monitor, field) != values[field] for field in RESTARTS_EVIDENCE):
+        monitor.evidence_from = func.now()
+    for field, value in values.items():
         setattr(monitor, field, value)
     _commit(session)
     return monitor
@@ -222,6 +224,6 @@ def update_monitor(body: MonitorUpdate, monitor: MonitorDep, session: SessionDep
 
 @router.delete("/{monitor_id}", status_code=204, responses={404: {"model": ErrorResponse}})
 def delete_monitor(monitor: MonitorDep, session: SessionDep) -> None:
-    """Deletes permanently, including all check results. Pause the monitor instead to keep it."""
+    """Deletes the monitor and its history permanently. Pause it instead to keep them."""
     session.delete(monitor)
     session.commit()

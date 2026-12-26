@@ -21,7 +21,6 @@ and ownership checks on every query.
 
 ## Deletion
 
-Deleting a monitor is permanent and will also remove its checks and incidents
-once those exist. Pausing keeps everything. Soft deletion was rejected because
+Deleting a monitor is permanent and also removes its checks and incidents. Pausing keeps everything. Soft deletion was rejected because
 every query would have to remember to filter deleted rows, and pausing already
 covers the need to keep history.

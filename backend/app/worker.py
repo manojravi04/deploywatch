@@ -7,13 +7,14 @@ import socket
 from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import Engine, func, select, update
+from sqlalchemy import Engine, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.db import engine as default_engine
+from app.incident_engine import update_incident
 from app.models import CheckResult, Monitor, WorkerHeartbeat
 from app.probe import ProbeResult, probe
 
@@ -57,15 +58,12 @@ def claim_due(engine: Engine, now: datetime, limit: int) -> list[Monitor]:
 
 def save_result(engine: Engine, monitor_id: int, checked_at: datetime, result: ProbeResult) -> None:
     with Session(engine) as session:
-        # Also locks the row, so the monitor cannot be deleted before the result is stored.
-        found = session.scalar(
-            update(Monitor)
-            .where(Monitor.id == monitor_id)
-            .values(last_check_at=checked_at)
-            .returning(Monitor.id)
-        )
-        if found is None:
+        # The lock makes results of one monitor take turns, so an incident opens only once.
+        monitor = session.get(Monitor, monitor_id, with_for_update=True)
+        if monitor is None:
             return  # Deleted while the check was running.
+        if monitor.last_check_at is None or checked_at > monitor.last_check_at:
+            monitor.last_check_at = checked_at
         session.add(
             CheckResult(
                 monitor_id=monitor_id,
@@ -76,6 +74,7 @@ def save_result(engine: Engine, monitor_id: int, checked_at: datetime, result: P
                 error_code=result.error_code,
             )
         )
+        update_incident(session, monitor)
         session.commit()
 
 

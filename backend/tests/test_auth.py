@@ -14,6 +14,10 @@ from app.config import settings
         ("PATCH", "/monitors/1"),
         ("DELETE", "/monitors/1"),
         ("GET", "/monitors/1/checks"),
+        ("GET", "/monitors/1/incidents"),
+        ("GET", "/incidents"),
+        ("GET", "/alerts"),
+        ("POST", "/alerts/read"),
         ("GET", "/overview"),
     ],
 )
