@@ -1,42 +1,45 @@
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { api, ApiError } from './api'
+import { Login } from './Login'
+import { Monitors } from './Monitors'
+import { Button, ErrorMessage } from './ui'
 
-const states = {
-  checking: { icon: '…', text: 'Checking system status', color: 'text-slate-700' },
-  ready: { icon: '✓', text: 'API and database are reachable', color: 'text-green-800' },
-  database_unavailable: {
-    icon: '✕',
-    text: 'API is up, but the database is unreachable',
-    color: 'text-red-800',
-  },
-  api_unavailable: { icon: '✕', text: 'API is unreachable', color: 'text-red-800' },
-}
-
-async function getReadiness(): Promise<keyof typeof states> {
+async function isLoggedIn() {
   try {
-    const response = await fetch('/api/v1/health/ready')
-    if (response.ok) return 'ready'
-    const body = await response.json()
-    return body.error.code === 'database_unavailable' ? 'database_unavailable' : 'api_unavailable'
-  } catch {
-    // Network failure, or a non-JSON error from the proxy when the API is down.
-    return 'api_unavailable'
+    await api('GET', '/session')
+    return true
+  } catch (error) {
+    if (error instanceof ApiError && error.code === 'not_authenticated') return false
+    throw error
   }
 }
 
 export function App() {
-  const { data = 'checking' } = useQuery({
-    queryKey: ['readiness'],
-    queryFn: getReadiness,
-    refetchInterval: 5000,
+  const client = useQueryClient()
+  const session = useQuery({ queryKey: ['session'], queryFn: isLoggedIn })
+  const logout = useMutation({
+    mutationFn: () => api('DELETE', '/session'),
+    onSuccess: () => {
+      client.setQueryData(['session'], false)
+      client.removeQueries({ queryKey: ['monitors'] })
+    },
   })
-  const { icon, text, color } = states[data]
 
   return (
-    <main className="mx-auto max-w-2xl p-8">
-      <h1 className="text-3xl font-semibold text-slate-900">DeployWatch</h1>
-      <p role="status" className={`mt-4 ${color}`}>
-        <span aria-hidden="true">{icon}</span> {text}
-      </p>
+    <main className="mx-auto max-w-5xl p-4 text-slate-900 sm:p-8">
+      <header className="flex items-center justify-between">
+        <h1 className="text-3xl font-semibold">DeployWatch</h1>
+        {session.data && (
+          <Button onClick={() => logout.mutate()} disabled={logout.isPending}>
+            Log out
+          </Button>
+        )}
+      </header>
+      <ErrorMessage error={session.error ?? logout.error} />
+      {session.isError && <Button onClick={() => session.refetch()}>Try again</Button>}
+      {session.isPending && <p role="status">Loading…</p>}
+      {session.data === false && <Login />}
+      {session.data && <Monitors />}
     </main>
   )
 }

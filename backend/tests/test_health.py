@@ -1,5 +1,3 @@
-from collections.abc import Iterator
-
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -9,18 +7,11 @@ from app.main import app
 
 
 @pytest.fixture
-def client() -> TestClient:
-    return TestClient(app)
-
-
-@pytest.fixture
-def database_down() -> Iterator[None]:
+def database_down(client: TestClient) -> None:
     # Port 1 refuses connections immediately, so this is a real driver failure, not a mock.
     app.dependency_overrides[get_engine] = lambda: create_engine(
         "postgresql+psycopg://nobody@127.0.0.1:1/none"
     )
-    yield
-    app.dependency_overrides.clear()
 
 
 def test_ready_when_postgres_answers(client: TestClient) -> None:
@@ -30,8 +21,9 @@ def test_ready_when_postgres_answers(client: TestClient) -> None:
 
 
 @pytest.mark.usefixtures("database_down")
-def test_not_ready_when_database_is_down(client: TestClient) -> None:
-    response = client.get("/api/v1/health/ready")
+@pytest.mark.parametrize("path", ["/health/ready", "/monitors"])
+def test_database_outage_is_reported_as_503(client: TestClient, path: str) -> None:
+    response = client.get(f"/api/v1{path}")
     assert response.status_code == 503
     assert response.json() == {
         "error": {"code": "database_unavailable", "message": "The database is not reachable."}

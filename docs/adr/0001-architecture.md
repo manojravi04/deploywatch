@@ -1,8 +1,8 @@
 # ADR 0001: Modular monolith with a separate worker
 
-**Status:** accepted, December 2026. Only the API, database and UI skeleton
-exist so far. The worker, schema and pagination below are design decisions for
-later phases.
+**Status:** accepted, December 2026. The API, the UI
+and the `monitors` table exist so far. The worker and the other tables below are
+design decisions for later phases.
 
 ## Context
 
@@ -35,10 +35,10 @@ which is enough at this scale and simpler to test and debug than async sessions.
 {"error": {"code": "database_unavailable", "message": "The database is not reachable."}}
 ```
 
-Clients branch on `code`; `message` is for people. Lists will use `limit` and
+Clients branch on `code`; `message` is for people. Lists use `limit` and
 `offset` and return `{"items": [...], "total": 0}`.
 
-**Schema.** The tables will be `monitors`, `check_results`, `incidents`,
+**Schema.** The full set of tables will be `monitors`, `check_results`, `incidents`,
 `notification_events` and `worker_heartbeats`, all with timezone-aware UTC
 timestamps. A partial unique index will allow at most one open incident per
 monitor, so the database enforces that rule even if application code has a bug.

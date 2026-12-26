@@ -1,10 +1,9 @@
-from http import HTTPStatus
+from fastapi import FastAPI
+from starlette.middleware.sessions import SessionMiddleware
 
-from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
-from starlette.exceptions import HTTPException
-
-from app import health
+from app import auth, health, monitors
+from app.config import settings
+from app.errors import register_error_handlers
 
 app = FastAPI(
     title="DeployWatch API",
@@ -13,14 +12,14 @@ app = FastAPI(
     redoc_url=None,
     openapi_url="/api/openapi.json",
 )
+# SameSite=strict is the CSRF protection: other sites' requests arrive without the cookie.
+app.add_middleware(
+    SessionMiddleware,
+    secret_key=settings.session_secret,
+    max_age=7 * 24 * 60 * 60,
+    same_site="strict",
+)
+register_error_handlers(app)
 app.include_router(health.router, prefix="/api/v1")
-
-
-@app.exception_handler(HTTPException)
-def http_error(request: Request, exc: HTTPException) -> JSONResponse:
-    """Give every HTTP error, including unknown routes, the same envelope."""
-    if isinstance(exc.detail, dict):
-        error = exc.detail
-    else:
-        error = {"code": HTTPStatus(exc.status_code).name.lower(), "message": exc.detail}
-    return JSONResponse({"error": error}, exc.status_code, exc.headers)
+app.include_router(auth.router, prefix="/api/v1")
+app.include_router(monitors.router, prefix="/api/v1")
