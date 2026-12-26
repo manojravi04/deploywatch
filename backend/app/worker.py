@@ -55,9 +55,7 @@ def claim_due(engine: Engine, now: datetime, limit: int) -> list[Monitor]:
         return list(monitors)
 
 
-def save_result(
-    engine: Engine, monitor_id: int, checked_at: datetime, result: ProbeResult
-) -> None:
+def save_result(engine: Engine, monitor_id: int, checked_at: datetime, result: ProbeResult) -> None:
     with Session(engine) as session:
         # Also locks the row, so the monitor cannot be deleted before the result is stored.
         found = session.scalar(

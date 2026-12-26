@@ -63,7 +63,9 @@ def test_unexpected_status_is_down(status: int) -> None:
 
 
 def test_redirects_are_reported_but_never_followed() -> None:
-    redirect = b"HTTP/1.1 302 Found\r\nLocation: http://169.254.169.254/\r\nContent-Length: 0\r\n\r\n"
+    redirect = (
+        b"HTTP/1.1 302 Found\r\nLocation: http://169.254.169.254/\r\nContent-Length: 0\r\n\r\n"
+    )
     result, requests = probe_server([redirect])
     assert (result.outcome, result.http_status) == ("DOWN", 302)
     assert len(requests) == 1

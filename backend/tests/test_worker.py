@@ -29,9 +29,7 @@ def later(seconds: float) -> datetime:
     return datetime.now(UTC) + timedelta(seconds=seconds)
 
 
-def test_claims_only_enabled_monitors_and_only_when_due(
-    client: TestClient, engine: Engine
-) -> None:
+def test_claims_only_enabled_monitors_and_only_when_due(client: TestClient, engine: Engine) -> None:
     monitor_id = create(client, interval_seconds=60)
     create(client, url="https://example.com/paused", enabled=False)
     now = later(1)
