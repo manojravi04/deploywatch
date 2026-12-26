@@ -26,4 +26,13 @@ without losing the other's work.
 They are separate so that a database outage does not look like a crashed API,
 which would cause a process supervisor to restart it for no benefit.
 
-See [ADR 0001](adr/0001-architecture.md) for the reasoning behind the design.
+## Database changes
+
+Alembic migrations in `backend/alembic/versions` define the schema. The API
+container applies them each time it starts. A test fails if a model changes
+without a matching migration.
+
+## Decision records
+
+- [ADR 0001: architecture](adr/0001-architecture.md)
+- [ADR 0002: login and deletion](adr/0002-login-and-deletion.md)

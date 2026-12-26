@@ -1,35 +1,145 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { QueryClientProvider } from '@tanstack/react-query'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { expect, test, vi } from 'vitest'
+import { createQueryClient } from './api'
 import { App } from './App'
 
-function renderWith(fetchMock: () => Promise<Response>) {
-  vi.stubGlobal('fetch', vi.fn(fetchMock))
+const input = {
+  name: 'Demo',
+  url: 'https://example.com/',
+  interval_seconds: 60,
+  timeout_ms: 5000,
+  expected_status_min: 200,
+  expected_status_max: 299,
+  consecutive_failures_to_open: 2,
+  consecutive_successes_to_close: 2,
+}
+const monitor = { ...input, id: 7, enabled: true }
+const noContent = () => new Response(null, { status: 204 })
+const failure = (status: number, code: string, message: string) => () =>
+  Response.json({ error: { code, message } }, { status })
+const list = (...items: object[]) => () => Response.json({ items, total: items.length })
+
+type Routes = Record<string, () => Response | Promise<Response>>
+
+function renderApp(routes: Routes) {
+  const all: Routes = { 'GET /session': noContent, 'GET /monitors?limit=100': list(), ...routes }
+  const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
+    const route = `${init.method} ${url.replace('/api/v1', '')}`
+    if (!all[route]) throw new Error(`Unexpected request: ${route}`)
+    return all[route]()
+  })
+  vi.stubGlobal('fetch', fetchMock)
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={createQueryClient()}>
       <App />
     </QueryClientProvider>,
   )
+  return {
+    routes: all,
+    sent: (method: string) =>
+      fetchMock.mock.calls
+        .filter(([, init]) => init.method === method)
+        .map(([url, init]) => [url, init.body && JSON.parse(String(init.body))]),
+  }
 }
 
-test('shows a loading state before the API answers', () => {
-  renderWith(() => new Promise(() => {}))
-  expect(screen.getByRole('status')).toHaveTextContent('Checking system status')
+test('logging in leads to the monitor list', async () => {
+  const { sent } = renderApp({
+    'GET /session': failure(401, 'not_authenticated', 'Please log in.'),
+    'POST /session': noContent,
+  })
+  fireEvent.change(await screen.findByLabelText('Administrator password'), {
+    target: { value: 'pw' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Log in' }))
+  expect(await screen.findByText(/No monitors yet/)).toBeVisible()
+  expect(sent('POST')).toEqual([['/api/v1/session', { password: 'pw' }]])
 })
 
-test('shows ready when the API and database answer', async () => {
-  renderWith(async () => Response.json({ status: 'ok' }))
-  expect(await screen.findByText(/API and database are reachable/)).toBeVisible()
+test('a wrong password shows the reason', async () => {
+  renderApp({
+    'GET /session': failure(401, 'not_authenticated', 'Please log in.'),
+    'POST /session': failure(401, 'wrong_password', 'Wrong password.'),
+  })
+  await screen.findByLabelText('Administrator password')
+  fireEvent.submit(screen.getByRole('button', { name: 'Log in' }).closest('form')!)
+  expect(await screen.findByRole('alert')).toHaveTextContent('Wrong password.')
 })
 
-test('distinguishes a database outage from an API outage', async () => {
-  renderWith(async () =>
-    Response.json({ error: { code: 'database_unavailable', message: '' } }, { status: 503 }),
-  )
-  expect(await screen.findByText(/database is unreachable/)).toBeVisible()
+test('an unreachable API shows an error and recovers on retry', async () => {
+  const { routes } = renderApp({ 'GET /session': () => new Response('', { status: 502 }) })
+  expect(await screen.findByRole('alert')).toHaveTextContent('The API is unreachable.')
+  routes['GET /session'] = noContent
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+  expect(await screen.findByText(/No monitors yet/)).toBeVisible()
 })
 
-test('reports the API as unreachable when the proxy returns a non-JSON error', async () => {
-  renderWith(async () => new Response('', { status: 500 }))
-  expect(await screen.findByText('API is unreachable')).toBeVisible()
+test('a login that expires mid-use returns to the login page', async () => {
+  renderApp({
+    'GET /monitors?limit=100': failure(401, 'not_authenticated', 'Please log in.'),
+  })
+  expect(await screen.findByLabelText('Administrator password')).toBeVisible()
+})
+
+test('creating a monitor sends numbers and shows it in the list', async () => {
+  const { routes, sent } = renderApp({ 'POST /monitors': () => Response.json(monitor) })
+  fireEvent.click(await screen.findByRole('button', { name: 'Add monitor' }))
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Demo' } })
+  fireEvent.change(screen.getByLabelText('URL'), { target: { value: 'https://example.com' } })
+  routes['GET /monitors?limit=100'] = list(monitor)
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(await screen.findByRole('row', { name: /Demo.*Enabled/ })).toBeVisible()
+  expect(screen.queryByRole('form')).not.toBeInTheDocument()
+  expect(sent('POST')).toEqual([['/api/v1/monitors', { ...input, url: 'https://example.com' }]])
+})
+
+test('a rejected edit keeps the form open with the reason', async () => {
+  renderApp({
+    'GET /monitors?limit=100': list(monitor),
+    'PATCH /monitors/7': () =>
+      Response.json(
+        {
+          error: {
+            code: 'validation_error',
+            message: 'Some values are not valid.',
+            fields: [{ field: 'url', message: 'Bad URL.' }],
+          },
+        },
+        { status: 422 },
+      ),
+  })
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit Demo' }))
+  expect(screen.getByLabelText('Name')).toHaveValue('Demo')
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('url: Bad URL.')
+  expect(screen.getByRole('form', { name: 'Edit Demo' })).toBeVisible()
+})
+
+test('pausing sends only the enabled flag and updates the row', async () => {
+  const { routes, sent } = renderApp({
+    'GET /monitors?limit=100': list(monitor),
+    'PATCH /monitors/7': () => Response.json(monitor),
+  })
+  const pause = await screen.findByRole('button', { name: 'Pause Demo' })
+  routes['GET /monitors?limit=100'] = list({ ...monitor, enabled: false })
+  fireEvent.click(pause)
+  expect(await screen.findByRole('button', { name: 'Resume Demo' })).toBeVisible()
+  expect(sent('PATCH')).toEqual([['/api/v1/monitors/7', { enabled: false }]])
+})
+
+test('deleting happens only after confirmation', async () => {
+  const { routes, sent } = renderApp({
+    'GET /monitors?limit=100': list(monitor),
+    'DELETE /monitors/7': noContent,
+  })
+  const button = await screen.findByRole('button', { name: 'Delete Demo' })
+  vi.stubGlobal('confirm', () => false)
+  fireEvent.click(button)
+  expect(sent('DELETE')).toEqual([])
+  vi.stubGlobal('confirm', () => true)
+  routes['GET /monitors?limit=100'] = list()
+  fireEvent.click(button)
+  await waitFor(() => expect(sent('DELETE')).toHaveLength(1))
+  expect(await screen.findByText(/No monitors yet/)).toBeVisible()
 })
