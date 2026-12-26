@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.history import History, Window, summarize
 from app.models import Monitor
 from app.probe import ProbeResult
+from app.seed_demo import seed
 from app.worker import save_result
 
 NOW = datetime(2026, 12, 25, 12, 0, 30, tzinfo=UTC)
@@ -118,3 +119,13 @@ def test_overview_puts_each_monitor_in_one_group(client: TestClient, engine: Eng
     body = client.get("/api/v1/overview").json()
     assert body["monitors"] == {"up": 1, "down": 1, "not_checked": 1, "waiting": 1, "paused": 1}
     assert body["open_incidents"] == 4
+
+
+def test_demo_monitors_are_added_only_to_an_empty_database(
+    client: TestClient, engine: Engine
+) -> None:
+    for _ in range(2):
+        with Session(engine) as session:
+            seed(session)
+    items = client.get("/api/v1/monitors").json()["items"]
+    assert [item["name"] for item in items] == ["Demo service", "Flaky demo service"]

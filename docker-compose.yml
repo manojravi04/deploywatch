@@ -21,7 +21,9 @@ services:
       retries: 30
 
   api:
-    build: ./backend
+    build:
+      context: ./backend
+      target: dev
     environment: *backend-environment
     ports:
       - "127.0.0.1:8000:8000"
@@ -42,7 +44,9 @@ services:
           ignore: [.venv/]
 
   worker:
-    build: ./backend
+    build:
+      context: ./backend
+      target: dev
     command: python -m app.worker
     hostname: worker
     environment:
@@ -74,7 +78,9 @@ services:
       - "127.0.0.1:9000:9000"
 
   web:
-    build: ./frontend
+    build:
+      context: ./frontend
+      target: dev
     ports:
       - "127.0.0.1:5173:5173"
     depends_on:

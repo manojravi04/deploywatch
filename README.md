@@ -1,35 +1,63 @@
 # DeployWatch
 
+[![CI](https://github.com/manojravi04/deploywatch/actions/workflows/ci.yml/badge.svg)](https://github.com/manojravi04/deploywatch/actions/workflows/ci.yml)
+
 DeployWatch checks HTTP services on a schedule, records whether they respond and
 how quickly, and opens an incident when one keeps failing.
 
-**Status: early development.** Today you can manage monitors, have them
-checked on a schedule, and follow their availability, response times, incidents
-and in-app alerts on a dashboard. Alerts are not sent by email or webhook.
+**Status:** the core features work, and there is no public deployment. You can
+manage monitors, have them checked on a schedule, and follow their availability,
+response times, incidents and in-app alerts on a dashboard. Alerts are not sent
+by email or webhook.
 
-## Run it locally
+![Monitor page with a response time chart and shaded failure periods](docs/screenshots/monitor.png)
+
+<details>
+<summary>More screenshots</summary>
+
+![Overview page](docs/screenshots/overview.png)
+
+![Incident list](docs/screenshots/incidents.png)
+
+</details>
+
+The screenshots show real checks of the included demo services.
+
+## Run the demo
 
 You need Docker Desktop (on Windows, with the WSL 2 backend).
+
+```powershell
+copy .env.example .env
+docker compose -f docker-compose.demo.yml up --build --wait
+```
+
+On macOS or Linux, use `cp` instead of `copy`.
+
+Open http://localhost:8080 and log in with `ADMIN_PASSWORD` from your `.env`
+file. Two demo monitors are already there. One of them fails for the first two
+minutes of every ten, so an incident soon appears without you doing anything.
+
+To stop the demo and delete its data, run
+`docker compose -f docker-compose.demo.yml down -v`.
+
+## Develop
 
 ```powershell
 copy .env.example .env
 docker compose up --build --wait
 ```
 
-On macOS or Linux, use `cp` instead of `copy`.
-
-- UI: http://localhost:5173 (log in with `ADMIN_PASSWORD` from your `.env` file)
+- UI: http://localhost:5173
 - API docs: http://localhost:8000/api/docs
 
 To have code changes sync into the containers, run `docker compose watch`.
 To stop, run `docker compose down`. Your data is kept in a Docker volume.
 
-## Try it with the demo service
-
-The stack includes a service you can break on purpose. Add a monitor for
-`http://demo:9000/` with a 30-second interval, then switch the service's
-behavior. The monitor changes at its next check, and an incident opens or
-resolves after two checks in a row agree:
+This stack starts without monitors, and its demo service can be broken on
+purpose. Add a monitor for `http://demo:9000/` with a 30-second interval, then
+switch the service's behavior. The monitor changes at its next check, and an
+incident opens or resolves after two checks in a row agree:
 
 ```powershell
 curl.exe -X POST http://localhost:9000/mode/error
@@ -71,7 +99,8 @@ gap in the line means that no response was measured in that period.
 
 ## Tests and checks
 
-With the stack running:
+GitHub Actions runs all of these on every pull request. With the development
+stack running:
 
 ```powershell
 docker compose exec api pytest
@@ -87,14 +116,14 @@ docker compose exec web npm run build
 Backend tests use the real PostgreSQL container, in a separate database that is
 created and dropped on each run.
 
-The browser tests start their own copy of the stack, so they do not touch your
-monitors. They take a little over a minute after the images are built, because
+The browser tests run the production images in their own copy of the stack, so
+they do not touch your monitors. They take a little over a minute after the images are built, because
 one of them waits for a real outage to be detected and resolved.
 
 ```powershell
-docker compose -f docker-compose.yml -f docker-compose.e2e.yml build e2e api worker web
-docker compose -f docker-compose.yml -f docker-compose.e2e.yml run --rm e2e
-docker compose -f docker-compose.yml -f docker-compose.e2e.yml down -v
+docker compose -f docker-compose.e2e.yml build
+docker compose -f docker-compose.e2e.yml run --rm e2e
+docker compose -f docker-compose.e2e.yml down -v
 ```
 
 Run the last command even if a test fails, so that the next run starts with an
@@ -103,7 +132,7 @@ empty database.
 ## Stack
 
 Python 3.14, FastAPI, SQLAlchemy, Alembic, PostgreSQL 18, React, TypeScript, Vite,
-Tailwind CSS, Recharts, Playwright and Docker Compose. Lockfiles record the exact package versions.
+Tailwind CSS, Recharts, Caddy, Playwright, Docker Compose and GitHub Actions. Lockfiles record the exact package versions.
 
 ## Limitations
 
@@ -113,9 +142,9 @@ Tailwind CSS, Recharts, Playwright and Docker Compose. Lockfiles record the exac
   a warning after 15 seconds.
 - Check results are kept forever. There is no cleanup yet.
 
-- The Docker images are for development and are not hardened for public hosting.
-- Login attempts are not rate limited and the login cookie is allowed over plain
-  HTTP, so ports are bound to `127.0.0.1` only.
+- Both stacks listen on `127.0.0.1` only. Before hosting it publicly, put it
+  behind HTTPS, set `COOKIE_SECURE=true` and choose new secrets. With that
+  setting, the app refuses to start with the example ones.
 
 ## Documentation
 

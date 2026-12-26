@@ -9,5 +9,5 @@ export default defineConfig({
   workers: 4,
   forbidOnly: true,
   reporter: 'list',
-  use: { baseURL: 'http://localhost:5173', screenshot: 'only-on-failure' },
+  use: { baseURL: 'http://localhost:8080', screenshot: 'only-on-failure' },
 })

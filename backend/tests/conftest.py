@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, create_engine, make_url, text
 
 from alembic import command
+from app import login_limit
 from app.config import settings
 from app.db import get_engine
 from app.main import app
@@ -40,6 +41,7 @@ def engine(alembic_config: Config) -> Iterator[Engine]:
 def anonymous(engine: Engine) -> Iterator[TestClient]:
     app.dependency_overrides[get_engine] = lambda: engine
     yield TestClient(app)
+    login_limit.forget("testclient")
     app.dependency_overrides.clear()
     with engine.begin() as connection:
         connection.execute(text("TRUNCATE monitors, worker_heartbeats RESTART IDENTITY CASCADE"))

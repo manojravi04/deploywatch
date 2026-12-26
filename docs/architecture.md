@@ -14,6 +14,17 @@ The API and the worker share one Python codebase and run as separate
 processes. They communicate only through PostgreSQL, so either can restart
 without losing the other's work.
 
+## Setups
+
+| File | Purpose |
+|---|---|
+| `docker-compose.yml` | Development: live reload, test tools, API on its own port |
+| `docker-compose.demo.yml` | Production images with demo monitors |
+| `docker-compose.e2e.yml` | The demo setup plus browser tests, with its own database |
+
+In the production images, Caddy serves the built UI and forwards `/api` to the
+API. It is the only container with a published port.
+
 ## How a check runs
 
 1. About once a second, the worker records a heartbeat and claims due monitors.
