@@ -22,7 +22,7 @@ export function Alerts() {
       {alerts.length > 0 && (
         <section
           aria-label="New alerts"
-          className="mt-6 flex items-start justify-between gap-4 rounded border border-slate-400 p-4"
+          className="mb-6 flex items-start justify-between gap-4 rounded border border-slate-400 p-4"
         >
           <div>
             <h2 className="font-semibold">New alerts ({data?.total})</h2>

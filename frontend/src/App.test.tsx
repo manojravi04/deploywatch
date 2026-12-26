@@ -1,9 +1,10 @@
 import { QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
 import { expect, test, vi } from 'vitest'
 import { createQueryClient } from './api'
 import { App } from './App'
-import { duration } from './format'
+import { availability, duration } from './format'
 
 const input = {
   name: 'Demo',
@@ -22,7 +23,12 @@ const failure = (status: number, code: string, message: string) => () =>
 const list = (...items: object[]) => () => Response.json({ items, total: items.length })
 
 const worker = (worker_healthy: boolean) => () =>
-  Response.json({ worker_healthy, worker_last_seen_at: '2026-12-25T10:00:00Z' })
+  Response.json({
+    worker_healthy,
+    worker_last_seen_at: '2026-12-25T10:00:00Z',
+    monitors: { up: 3, down: 1, not_checked: 0, waiting: 0, paused: 2 },
+    open_incidents: 1,
+  })
 const checked = (outcome: string, http_status: number | null, error_code: string | null) => ({
   ...monitor,
   last_check: {
@@ -36,6 +42,7 @@ const checked = (outcome: string, http_status: number | null, error_code: string
 
 const incident = {
   id: 3,
+  monitor_id: 7,
   monitor_name: 'Demo',
   opened_at: '2026-12-25T10:00:00Z',
   resolved_at: null as string | null,
@@ -45,8 +52,8 @@ const incident = {
 
 type Routes = Record<string, () => Response | Promise<Response>>
 
-function renderApp(routes: Routes) {
-  const all: Routes = { 'GET /session': noContent, 'GET /monitors?limit=100': list(), 'GET /overview': worker(true), 'GET /incidents?limit=20': list(), 'GET /alerts?limit=100': list(), ...routes }
+function renderApp(routes: Routes, page = '/monitors') {
+  const all: Routes = { 'GET /session': noContent, 'GET /monitors?limit=100': list(), 'GET /overview': worker(true), 'GET /incidents?limit=5&offset=0': list(), 'GET /alerts?limit=100': list(), ...routes }
   const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
     const route = `${init.method} ${url.replace('/api/v1', '')}`
     if (!all[route]) throw new Error(`Unexpected request: ${route}`)
@@ -55,7 +62,9 @@ function renderApp(routes: Routes) {
   vi.stubGlobal('fetch', fetchMock)
   render(
     <QueryClientProvider client={createQueryClient()}>
-      <App />
+      <MemoryRouter initialEntries={[page]}>
+        <App />
+      </MemoryRouter>
     </QueryClientProvider>,
   )
   return {
@@ -140,10 +149,10 @@ test('a rejected edit keeps the form open with the reason', async () => {
 })
 
 test.each([
-  [checked('UP', 200, null), /● Up HTTP 200 in 42 ms/],
-  [checked('DOWN', 500, 'unexpected_status'), /✕ Down HTTP 500 in 42 ms/],
-  [checked('DOWN', null, 'timeout'), /✕ Down No response in time/],
-  [checked('ERROR', null, 'blocked_target'), /! Not checked Private address, not allowed/],
+  [checked('UP', 200, null), /Up HTTP 200 in 42 ms/],
+  [checked('DOWN', 500, 'unexpected_status'), /Down HTTP 500 in 42 ms/],
+  [checked('DOWN', null, 'timeout'), /Down No response in time/],
+  [checked('ERROR', null, 'blocked_target'), /Not checked Private address, not allowed/],
   [{ ...checked('UP', 200, null), enabled: false }, /Paused HTTP 200/],
 ])('shows the result of the last check (%#)', async (item, expected) => {
   renderApp({ 'GET /monitors?limit=100': list(item) })
@@ -162,13 +171,16 @@ test('a stopped worker is announced and states are marked as last known', async 
 
 test('incidents show their cause and how long they lasted', async () => {
   renderApp({
-    'GET /incidents?limit=20': list(
+    'GET /incidents?limit=20&offset=0': list(
       { ...incident, id: 4, http_status: null, error_code: 'timeout' },
       { ...incident, resolved_at: '2026-12-25T11:02:05Z' },
     ),
-  })
+    'GET /incidents?limit=20&offset=0&status=open': list(),
+  }, '/incidents')
   expect(await screen.findByRole('row', { name: /Open.*No response in time.*Ongoing/ })).toBeVisible()
   expect(screen.getByRole('row', { name: /Resolved.*HTTP 503.*1 h 2 min/ })).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'Open' }))
+  expect(await screen.findByText('No open incidents.')).toBeVisible()
 })
 
 test('alerts can be marked as read up to the newest one shown', async () => {
@@ -194,6 +206,95 @@ test.each([
   ['2026-12-27T13:00:00Z', '2 d 3 h'],
 ])('duration until %s is %s', (end, expected) => {
   expect(duration('2026-12-25T10:00:00Z', end)).toBe(expected)
+})
+
+test('the overview counts states and links to the filtered list', async () => {
+  renderApp({ 'GET /monitors?limit=100': list(checked('UP', 200, null)) }, '/')
+  expect(await screen.findByText('1 service is down')).toBeVisible()
+  expect(screen.getByRole('link', { name: /Up 3/ })).toBeVisible()
+  fireEvent.click(screen.getByRole('link', { name: /Paused 2/ }))
+  expect(await screen.findByText('No monitors match these filters.')).toBeVisible()
+  fireEvent.change(screen.getByLabelText('State'), { target: { value: '' } })
+  expect(await screen.findByRole('row', { name: /Demo/ })).toBeVisible()
+  fireEvent.change(screen.getByLabelText('Search'), { target: { value: 'EXAMPLE.org' } })
+  expect(await screen.findByText('No monitors match these filters.')).toBeVisible()
+})
+
+test('the overview never claims services are up while checks are not running', async () => {
+  renderApp({ 'GET /overview': worker(false) }, '/')
+  expect(await screen.findByText(/Current state unknown/)).toBeVisible()
+})
+
+const bucket = (minute: number, up: number, down: number, median_ms: number | null) => ({
+  start: `2026-12-25T10:0${minute}:00Z`,
+  up,
+  down,
+  not_checked: 0,
+  median_ms,
+})
+
+test('monitor details show measured values and leave out empty periods', async () => {
+  const history = {
+    start: '2026-12-25T10:00:00Z',
+    end: '2026-12-25T10:04:00Z',
+    bucket_seconds: 60,
+    up: 11,
+    down: 2,
+    not_checked: 0,
+    availability: 11 / 13,
+    buckets: [bucket(0, 10, 0, 21), bucket(1, 0, 0, null), bucket(2, 0, 2, null), bucket(3, 1, 0, 1234)],
+  }
+  renderApp(
+    {
+      'GET /monitors/7': () => Response.json(checked('UP', 200, null)),
+      'GET /monitors/7/history?window=1h': () => Response.json(history),
+      'GET /monitors/7/incidents?limit=5&offset=0': list({ ...incident }),
+      'GET /monitors/7/checks?limit=10&offset=0': () =>
+        Response.json({ items: [checked('UP', 200, null).last_check], total: 11 }),
+      'GET /monitors/7/checks?limit=10&offset=10': () =>
+        Response.json({ items: [checked('DOWN', null, 'timeout').last_check], total: 11 }),
+    },
+    '/monitors/7',
+  )
+  expect(await screen.findByRole('heading', { name: 'Demo' })).toBeVisible()
+  expect(
+    await screen.findByText('84.61% availability: 11 of 13 checks succeeded.'),
+  ).toBeVisible()
+  const table = (await screen.findByText('Show as table')).closest('details')!
+  const rows = [...table.querySelectorAll('tbody tr')].map((row) =>
+    [...row.querySelectorAll('td')].map((cell) => cell.textContent),
+  )
+  expect(rows).toEqual([
+    ['1,234 ms', '1 of 1 succeeded'],
+    ['No response', '0 of 2 succeeded'],
+    ['21 ms', '10 of 10 succeeded'],
+  ])
+  fireEvent.click(screen.getByRole('button', { name: 'Older' }))
+  expect(await screen.findByText('No response in time')).toBeVisible()
+  expect(screen.getByText('11–11 of 11')).toBeVisible()
+})
+
+test('a deleted monitor and an unknown page are explained', async () => {
+  const missing = failure(404, 'monitor_not_found', 'No such monitor.')
+  renderApp(
+    {
+      'GET /monitors/8': missing,
+    },
+    '/monitors/8',
+  )
+  expect(await screen.findByRole('alert')).toHaveTextContent('No such monitor.')
+  cleanup()
+  renderApp({}, '/nowhere')
+  expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeVisible()
+})
+
+test.each([
+  [0, 0, 'No checks in this period.'],
+  [9, 0, '9 of 9 checks succeeded. Too few for a percentage.'],
+  [10, 0, '100% availability: 10 of 10 checks succeeded.'],
+  [99_999, 1, '99.99% availability: 99,999 of 100,000 checks succeeded.'],
+])('availability of %i up and %i down', (up, down, expected) => {
+  expect(availability({ up, down })).toBe(expected)
 })
 
 test('pausing sends only the enabled flag and updates the row', async () => {

@@ -23,6 +23,7 @@ export type Monitor = MonitorInput & { id: number; enabled: boolean; last_check:
 
 export type Incident = {
   id: number
+  monitor_id: number
   monitor_name: string
   opened_at: string
   resolved_at: string | null
@@ -34,9 +35,35 @@ export type Alert = { id: number; kind: 'OPENED' | 'RESOLVED'; incident: Inciden
 
 export type Page<T> = { items: T[]; total: number }
 
+export type HistoryWindow = '1h' | '24h' | '7d'
+
+export type History = {
+  start: string
+  end: string
+  bucket_seconds: number
+  up: number
+  down: number
+  not_checked: number
+  availability: number | null
+  buckets: {
+    start: string
+    up: number
+    down: number
+    not_checked: number
+    median_ms: number | null
+  }[]
+}
+
+export type MonitorState = 'up' | 'down' | 'not_checked' | 'waiting' | 'paused'
+
 export const REFRESH_MS = 5000
 
-export type Overview = { worker_healthy: boolean; worker_last_seen_at: string | null }
+export type Overview = {
+  worker_healthy: boolean
+  worker_last_seen_at: string | null
+  monitors: Record<MonitorState, number>
+  open_incidents: number
+}
 
 export class ApiError extends Error {
   code: string

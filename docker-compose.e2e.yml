@@ -1,0 +1,26 @@
+# Browser tests against a separate copy of the stack with its own database.
+# Used together with docker-compose.yml; see the README.
+name: deploywatch-e2e
+
+services:
+  api:
+    ports: !reset []
+  demo:
+    ports: !reset []
+  web:
+    ports: !reset []
+
+  e2e:
+    build: ./e2e
+    # Shares the web container's network, so the app is at localhost like in development.
+    network_mode: service:web
+    ipc: host
+    environment:
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+    depends_on:
+      web:
+        condition: service_healthy
+      worker:
+        condition: service_started
+      demo:
+        condition: service_started

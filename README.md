@@ -4,8 +4,8 @@ DeployWatch checks HTTP services on a schedule, records whether they respond and
 how quickly, and opens an incident when one keeps failing.
 
 **Status: early development.** Today you can manage monitors, have them
-checked on a schedule, and see incidents and in-app alerts. History charts are
-not implemented yet, and alerts are not sent by email or webhook.
+checked on a schedule, and follow their availability, response times, incidents
+and in-app alerts on a dashboard. Alerts are not sent by email or webhook.
 
 ## Run it locally
 
@@ -58,6 +58,17 @@ are those of the first failed and first successful check, so a duration is only
 as precise as the check interval. [ADR 0003](docs/adr/0003-incidents-and-alerts.md)
 covers the details.
 
+## What availability means
+
+Availability is the share of checks that succeeded in the selected period:
+up ÷ (up + down). Checks that were refused are left out. It is based on samples,
+so it is not the same as uptime: a failure between two checks goes unnoticed.
+The dashboard always shows the number of checks, and gives no percentage for
+fewer than 10.
+
+The chart shows the median response time of the checks that got a response. A
+gap in the line means that no response was measured in that period.
+
 ## Tests and checks
 
 With the stack running:
@@ -76,10 +87,23 @@ docker compose exec web npm run build
 Backend tests use the real PostgreSQL container, in a separate database that is
 created and dropped on each run.
 
+The browser tests start their own copy of the stack, so they do not touch your
+monitors. They take a little over a minute after the images are built, because
+one of them waits for a real outage to be detected and resolved.
+
+```powershell
+docker compose -f docker-compose.yml -f docker-compose.e2e.yml build e2e api worker web
+docker compose -f docker-compose.yml -f docker-compose.e2e.yml run --rm e2e
+docker compose -f docker-compose.yml -f docker-compose.e2e.yml down -v
+```
+
+Run the last command even if a test fails, so that the next run starts with an
+empty database.
+
 ## Stack
 
 Python 3.14, FastAPI, SQLAlchemy, Alembic, PostgreSQL 18, React, TypeScript, Vite,
-Tailwind CSS and Docker Compose. Lockfiles record the exact package versions.
+Tailwind CSS, Recharts, Playwright and Docker Compose. Lockfiles record the exact package versions.
 
 ## Limitations
 

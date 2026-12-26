@@ -1,55 +1,21 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { api, REFRESH_MS, type Check, type Monitor, type Overview, type Page } from './api'
-import { describe, localTime } from './format'
+import { useSearchParams } from 'react-router'
+import { api, REFRESH_MS, type Monitor, type MonitorState, type Page } from './api'
+import { localTime } from './format'
 import { MonitorForm } from './MonitorForm'
-import { Button, ErrorMessage } from './ui'
-
-const outcomes = {
-  UP: { text: '● Up', color: 'text-green-800' },
-  DOWN: { text: '✕ Down', color: 'text-red-800' },
-  ERROR: { text: '! Not checked', color: 'text-amber-800' },
-}
-
-function State({ monitor, stale }: { monitor: Monitor; stale: boolean }) {
-  if (!monitor.enabled) return '❚❚ Paused'
-  if (!monitor.last_check) return '○ Waiting for first check'
-  const { text, color } = outcomes[monitor.last_check.outcome]
-  return (
-    <span className={`font-medium ${color}`}>
-      {text}
-      {stale && ' (last known)'}
-    </span>
-  )
-}
-
-function LastCheck({ check }: { check: Check | null }) {
-  if (!check) return '–'
-  return (
-    <>
-      {describe(check)}
-      {check.http_status !== null && ` in ${check.duration_ms} ms`}
-      <br />
-      <span className="text-slate-600">{localTime(check.checked_at)}</span>
-    </>
-  )
-}
+import { checkDetails, MonitorStatus, stateOf, states } from './status'
+import { Button, ErrorMessage, Field, inputStyle, PageTitle, Table, TextLink } from './ui'
 
 export function Monitors() {
   const client = useQueryClient()
   const [editing, setEditing] = useState<Monitor | 'new' | null>(null)
   const monitors = useQuery({
-    queryKey: ['monitors'],
-    // shortcut: shows the first 100 monitors, add paging when someone needs more.
+    queryKey: ['monitors', 'list'],
+    // shortcut: shows and filters the first 100 monitors, move both to the API when someone needs more.
     queryFn: () => api<Page<Monitor>>('GET', '/monitors?limit=100'),
     refetchInterval: REFRESH_MS,
   })
-  const { data: overview } = useQuery({
-    queryKey: ['overview'],
-    queryFn: () => api<Overview>('GET', '/overview'),
-    refetchInterval: REFRESH_MS,
-  })
-  const stale = overview?.worker_healthy === false
   const refresh = () => client.invalidateQueries({ queryKey: ['monitors'] })
   const toggle = useMutation({
     mutationFn: ({ id, enabled }: Monitor) =>
@@ -60,27 +26,35 @@ export function Monitors() {
     mutationFn: ({ id }: Monitor) => api('DELETE', `/monitors/${id}`),
     onSettled: refresh,
   })
-  const items = monitors.data?.items
+  const all = monitors.data?.items
+
+  // Kept in the address, so the overview can link to a filtered list.
+  const [params, setParams] = useSearchParams()
+  const search = params.get('search') ?? ''
+  const state = params.get('state') ?? ''
+  const setFilter = (name: string, value: string) =>
+    setParams(
+      (current) => {
+        if (value) current.set(name, value)
+        else current.delete(name)
+        return current
+      },
+      { replace: true },
+    )
+  const items = all?.filter(
+    (monitor) =>
+      (!state || stateOf(monitor) === state) &&
+      `${monitor.name} ${monitor.url}`.toLowerCase().includes(search.toLowerCase()),
+  )
 
   return (
-    <section className="mt-6">
+    <>
       <div className="flex items-center justify-between">
-        <h2 className="text-xl font-semibold">Monitors</h2>
+        <PageTitle>Monitors</PageTitle>
         <Button primary onClick={() => setEditing('new')}>
           Add monitor
         </Button>
       </div>
-      {stale && (
-        <p role="alert" className="my-3 rounded border border-amber-400 bg-amber-50 p-3 text-amber-950">
-          <strong>Checks are not running.</strong> The states below may be out of date.{' '}
-          {overview.worker_last_seen_at ? (
-            <>The worker was last seen {localTime(overview.worker_last_seen_at)}.</>
-          ) : (
-            'The worker has never started.'
-          )}
-        </p>
-      )}
-
       {editing && (
         <MonitorForm
           key={editing === 'new' ? 'new' : editing.id}
@@ -92,33 +66,60 @@ export function Monitors() {
       <ErrorMessage error={monitors.error} />
       {monitors.isError && <Button onClick={() => monitors.refetch()}>Try again</Button>}
       {monitors.isPending && <p role="status">Loading monitors…</p>}
-      {items?.length === 0 && <p className="mt-6">No monitors yet. Add your first one.</p>}
+      {all?.length === 0 && <p className="mt-6">No monitors yet. Add your first one.</p>}
+      {all && all.length > 0 && (
+        <search className="mt-4 flex flex-wrap gap-4">
+          <Field
+            label="Search"
+            type="search"
+            required={false}
+            value={search}
+            onChange={(event) => setFilter('search', event.target.value)}
+          />
+          <label className="block text-sm font-medium text-slate-800">
+            State
+            <select
+              className={inputStyle}
+              value={state}
+              onChange={(event) => setFilter('state', event.target.value)}
+            >
+              <option value="">All</option>
+              {(Object.keys(states) as MonitorState[]).map((key) => (
+                <option key={key} value={key}>
+                  {states[key].label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </search>
+      )}
+      {all && all.length > 0 && items?.length === 0 && (
+        <p className="mt-6">No monitors match these filters.</p>
+      )}
 
       {items && items.length > 0 && (
-        // Focusable so keyboard users can scroll it on narrow screens.
-        <div className="mt-4 overflow-x-auto" tabIndex={0} role="region" aria-label="Monitor list">
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-slate-400">
-              <tr>
-                {['Name', 'URL', 'State', 'Last check', 'Interval', 'Actions'].map((heading) => (
-                  <th key={heading} scope="col" className="p-2">
-                    {heading}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
+        <Table label="Monitor list" headings={['Name', 'URL', 'State', 'Last check', 'Interval', 'Actions']}>
               {items.map((monitor) => (
                 <tr key={monitor.id} className="border-b border-slate-200">
                   <th scope="row" className="p-2 font-medium">
-                    {monitor.name}
+                    <TextLink to={`/monitors/${monitor.id}`}>{monitor.name}</TextLink>
                   </th>
                   <td className="min-w-48 p-2 break-all">{monitor.url}</td>
                   <td className="p-2 whitespace-nowrap">
-                    <State monitor={monitor} stale={stale} />
+                    <MonitorStatus monitor={monitor} />
                   </td>
                   <td className="p-2 whitespace-nowrap">
-                    <LastCheck check={monitor.last_check} />
+                    {monitor.last_check ? (
+                      <>
+                        {checkDetails(monitor.last_check)}
+                        <br />
+                        <span className="text-slate-600">
+                          {localTime(monitor.last_check.checked_at)}
+                        </span>
+                      </>
+                    ) : (
+                      '–'
+                    )}
                   </td>
                   <td className="p-2 whitespace-nowrap">{monitor.interval_seconds} s</td>
                   <td className="flex gap-2 p-2">
@@ -154,15 +155,13 @@ export function Monitors() {
                   </td>
                 </tr>
               ))}
-            </tbody>
-          </table>
-        </div>
+        </Table>
       )}
       {monitors.data && monitors.data.total > monitors.data.items.length && (
         <p className="mt-2 text-sm">
           Showing the first {monitors.data.items.length} of {monitors.data.total} monitors.
         </p>
       )}
-    </section>
+    </>
   )
 }
