@@ -3,6 +3,7 @@ from secrets import compare_digest
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
+from app import login_limit
 from app.config import settings
 from app.errors import ErrorResponse
 
@@ -22,10 +23,18 @@ def require_admin(request: Request) -> None:
         raise HTTPException(401, {"code": "not_authenticated", "message": "Please log in."})
 
 
-@router.post("", status_code=204)
+@router.post("", status_code=204, responses={429: {"model": ErrorResponse}})
 def log_in(body: Login, request: Request) -> None:
+    client = request.client.host if request.client else ""
+    if wait := login_limit.seconds_until_allowed(client):
+        raise HTTPException(
+            429,
+            {"code": "too_many_attempts", "message": f"Too many attempts. Wait {wait} seconds."},
+            {"Retry-After": str(wait)},
+        )
     if not compare_digest(body.password.encode(), settings.admin_password.encode()):
         raise HTTPException(401, {"code": "wrong_password", "message": "Wrong password."})
+    login_limit.forget(client)
     request.session["admin"] = True
 
 

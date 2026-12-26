@@ -18,6 +18,7 @@ app.add_middleware(
     secret_key=settings.session_secret,
     max_age=7 * 24 * 60 * 60,
     same_site="strict",
+    https_only=settings.cookie_secure,
 )
 register_error_handlers(app)
 app.include_router(health.router, prefix="/api/v1")

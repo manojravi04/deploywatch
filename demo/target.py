@@ -1,4 +1,8 @@
-"""A service you can break on purpose. Switch it with POST /mode/healthy, /mode/error or /mode/slow."""
+"""A service you can break on purpose.
+
+Switch it with POST /mode/healthy, /mode/error or /mode/slow. /flaky ignores the mode and fails
+for two minutes out of every ten.
+"""
 
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -9,6 +13,9 @@ mode = "healthy"
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
+        if self.path == "/flaky":
+            failing = time.time() % 600 < 120
+            return self.reply(503 if failing else 200, "flaky")
         if mode == "slow":
             time.sleep(10)
         self.reply(500 if mode == "error" else 200, mode)

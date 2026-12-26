@@ -1,0 +1,87 @@
+# The production images with demo monitors, at http://localhost:8080. See the README.
+name: deploywatch-demo
+
+x-hardened: &hardened
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+
+x-backend-environment: &backend-environment
+  DATABASE_URL: postgresql+psycopg://deploywatch:${POSTGRES_PASSWORD}@db:5432/deploywatch
+  ADMIN_PASSWORD: ${ADMIN_PASSWORD:?copy .env.example to .env}
+  SESSION_SECRET: ${SESSION_SECRET:?copy .env.example to .env}
+
+services:
+  db:
+    image: postgres:18.7
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: deploywatch
+      POSTGRES_DB: deploywatch
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?copy .env.example to .env}
+    volumes:
+      - db-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "deploywatch"]
+      interval: 2s
+      retries: 30
+
+  api:
+    <<: *hardened
+    build:
+      context: ./backend
+      target: prod
+    command: >-
+      sh -c "alembic upgrade head && python -m app.seed_demo &&
+      exec uvicorn app.main:app --host 0.0.0.0 --proxy-headers --forwarded-allow-ips '*'"
+    environment: *backend-environment
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as r; r.urlopen('http://127.0.0.1:8000/api/v1/health/live')"]
+      interval: 3s
+      retries: 20
+
+  worker:
+    <<: *hardened
+    build:
+      context: ./backend
+      target: prod
+    command: python -m app.worker
+    hostname: worker
+    environment:
+      <<: *backend-environment
+      ALLOWED_PRIVATE_HOSTS: '["demo"]'
+    depends_on:
+      api:
+        condition: service_healthy
+    stop_grace_period: 30s
+
+  demo:
+    <<: *hardened
+    image: python:3.14-slim
+    command: python -u /demo/target.py
+    user: nobody
+    init: true
+    volumes:
+      - ./demo:/demo:ro
+
+  web:
+    <<: *hardened
+    build:
+      context: ./frontend
+      target: prod
+    ports:
+      - "127.0.0.1:${DEMO_PORT:-8080}:8080"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 3s
+      retries: 20
+
+volumes:
+  db-data:

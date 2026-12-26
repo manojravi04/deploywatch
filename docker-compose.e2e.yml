@@ -1,18 +1,14 @@
-# Browser tests against a separate copy of the stack with its own database.
-# Used together with docker-compose.yml; see the README.
+# Browser tests against a separate copy of the production images, with its own database.
 name: deploywatch-e2e
 
-services:
-  api:
-    ports: !reset []
-  demo:
-    ports: !reset []
-  web:
-    ports: !reset []
+include:
+  - path: docker-compose.demo.yml
+    env_file: [.env, e2e/compose.env]
 
+services:
   e2e:
     build: ./e2e
-    # Shares the web container's network, so the app is at localhost like in development.
+    # Shares the web container's network, so the app is at localhost. Browsers treat that as secure.
     network_mode: service:web
     ipc: host
     environment:

@@ -12,7 +12,7 @@ test('an outage is detected, shown and resolved', async ({ page }) => {
   await page.goto('/monitors')
   await page.getByRole('button', { name: 'Add monitor' }).click()
   await page.getByLabel('Name', { exact: true }).fill('Outage demo')
-  await page.getByLabel('URL', { exact: true }).fill('http://demo:9000/')
+  await page.getByLabel('URL', { exact: true }).fill('http://demo:9000/outage')
   await page.getByLabel('Check every (seconds)').fill('30')
   await page.getByLabel('Failures in a row to open an incident').fill('1')
   await page.getByLabel('Successes in a row to resolve it').fill('1')
