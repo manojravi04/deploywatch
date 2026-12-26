@@ -11,7 +11,17 @@ export type MonitorInput = {
   consecutive_successes_to_close: number
 }
 
-export type Monitor = MonitorInput & { id: number; enabled: boolean }
+export type Check = {
+  checked_at: string
+  outcome: 'UP' | 'DOWN' | 'ERROR'
+  http_status: number | null
+  duration_ms: number
+  error_code: string | null
+}
+
+export type Monitor = MonitorInput & { id: number; enabled: boolean; last_check: Check | null }
+
+export type Overview = { worker_healthy: boolean; worker_last_seen_at: string | null }
 
 export class ApiError extends Error {
   code: string

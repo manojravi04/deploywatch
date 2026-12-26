@@ -1,20 +1,32 @@
 # Architecture
 
-Parts marked *planned* do not exist yet.
-
 ```text
 Browser (React, TypeScript, Tailwind)
    |  /api/* through a same-origin proxy
    v
-FastAPI service <----> PostgreSQL <----> Worker (planned, Phase 2)
-                                            |
-                                            v
-                                  HTTP(S) checks to permitted targets
+FastAPI service <----> PostgreSQL <----> Worker
+                                        |
+                                        v
+                              HTTP(S) checks to permitted targets
 ```
 
-The API and the worker will share one Python codebase and run as separate
-processes. They will communicate only through PostgreSQL, so either can restart
+The API and the worker share one Python codebase and run as separate
+processes. They communicate only through PostgreSQL, so either can restart
 without losing the other's work.
+
+## How a check runs
+
+1. About once a second, the worker records a heartbeat and claims due monitors.
+   Claiming also schedules each monitor's next check, in the same transaction.
+2. It sends the requests at the same time, outside any transaction.
+3. It stores each result and updates the monitor's last check time together.
+
+A claimed monitor is not due again until its interval has passed, and the
+longest timeout is shorter than the shortest interval. Checks of one monitor
+therefore do not overlap. If the worker or database fails during a check, that
+check leaves a gap in the history.
+
+The [threat model](threat-model.md) covers which addresses can be checked.
 
 ## Health endpoints
 
@@ -22,6 +34,7 @@ without losing the other's work.
 |---|---|---|
 | `/api/v1/health/live` | Is the API process running? | Database state |
 | `/api/v1/health/ready` | Can the API query PostgreSQL? | Worker state |
+| `/api/v1/overview` (login required) | Has the worker reported in the last 15 seconds? | State of the monitored services |
 
 They are separate so that a database outage does not look like a crashed API,
 which would cause a process supervisor to restart it for no benefit.

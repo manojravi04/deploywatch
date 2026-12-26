@@ -1,8 +1,51 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { api, type Monitor } from './api'
+import { api, type Check, type Monitor, type Overview } from './api'
 import { MonitorForm } from './MonitorForm'
 import { Button, ErrorMessage } from './ui'
+
+const REFRESH_MS = 5000
+
+const reasons: Record<string, string> = {
+  timeout: 'No response in time',
+  dns_error: 'Host name not found',
+  connection_failed: 'Could not connect',
+  tls_error: 'Certificate or TLS problem',
+  invalid_response: 'Not a valid HTTP response',
+  blocked_target: 'Private address, not allowed',
+}
+
+const outcomes = {
+  UP: { text: '● Up', color: 'text-green-800' },
+  DOWN: { text: '✕ Down', color: 'text-red-800' },
+  ERROR: { text: '! Not checked', color: 'text-amber-800' },
+}
+
+const localTime = (iso: string) => <time dateTime={iso}>{new Date(iso).toLocaleString()}</time>
+
+function State({ monitor, stale }: { monitor: Monitor; stale: boolean }) {
+  if (!monitor.enabled) return '❚❚ Paused'
+  if (!monitor.last_check) return '○ Waiting for first check'
+  const { text, color } = outcomes[monitor.last_check.outcome]
+  return (
+    <span className={`font-medium ${color}`}>
+      {text}
+      {stale && ' (last known)'}
+    </span>
+  )
+}
+
+function LastCheck({ check }: { check: Check | null }) {
+  if (!check) return '–'
+  const { error_code, http_status, duration_ms, checked_at } = check
+  return (
+    <>
+      {http_status ? `HTTP ${http_status} in ${duration_ms} ms` : reasons[error_code ?? '']}
+      <br />
+      <span className="text-slate-600">{localTime(checked_at)}</span>
+    </>
+  )
+}
 
 export function Monitors() {
   const client = useQueryClient()
@@ -11,7 +54,14 @@ export function Monitors() {
     queryKey: ['monitors'],
     // shortcut: shows the first 100 monitors, add paging when someone needs more.
     queryFn: () => api<{ items: Monitor[]; total: number }>('GET', '/monitors?limit=100'),
+    refetchInterval: REFRESH_MS,
   })
+  const { data: overview } = useQuery({
+    queryKey: ['overview'],
+    queryFn: () => api<Overview>('GET', '/overview'),
+    refetchInterval: REFRESH_MS,
+  })
+  const stale = overview?.worker_healthy === false
   const refresh = () => client.invalidateQueries({ queryKey: ['monitors'] })
   const toggle = useMutation({
     mutationFn: ({ id, enabled }: Monitor) =>
@@ -32,9 +82,16 @@ export function Monitors() {
           Add monitor
         </Button>
       </div>
-      <p className="mt-2 text-sm text-slate-700">
-        Checks are not running yet. For now you can only set up what will be monitored.
-      </p>
+      {stale && (
+        <p role="alert" className="my-3 rounded border border-amber-400 bg-amber-50 p-3 text-amber-950">
+          <strong>Checks are not running.</strong> The states below may be out of date.{' '}
+          {overview.worker_last_seen_at ? (
+            <>The worker was last seen {localTime(overview.worker_last_seen_at)}.</>
+          ) : (
+            'The worker has never started.'
+          )}
+        </p>
+      )}
 
       {editing && (
         <MonitorForm
@@ -55,7 +112,7 @@ export function Monitors() {
           <table className="w-full text-left text-sm">
             <thead className="border-b border-slate-400">
               <tr>
-                {['Name', 'URL', 'State', 'Interval', 'Actions'].map((heading) => (
+                {['Name', 'URL', 'State', 'Last check', 'Interval', 'Actions'].map((heading) => (
                   <th key={heading} scope="col" className="p-2">
                     {heading}
                   </th>
@@ -70,7 +127,10 @@ export function Monitors() {
                   </th>
                   <td className="min-w-48 p-2 break-all">{monitor.url}</td>
                   <td className="p-2 whitespace-nowrap">
-                    {monitor.enabled ? '● Enabled' : '❚❚ Paused'}
+                    <State monitor={monitor} stale={stale} />
+                  </td>
+                  <td className="p-2 whitespace-nowrap">
+                    <LastCheck check={monitor.last_check} />
                   </td>
                   <td className="p-2 whitespace-nowrap">{monitor.interval_seconds} s</td>
                   <td className="flex gap-2 p-2">

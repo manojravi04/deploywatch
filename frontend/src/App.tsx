@@ -22,6 +22,7 @@ export function App() {
     onSuccess: () => {
       client.setQueryData(['session'], false)
       client.removeQueries({ queryKey: ['monitors'] })
+      client.removeQueries({ queryKey: ['overview'] })
     },
   })
 

@@ -14,16 +14,29 @@ const input = {
   consecutive_failures_to_open: 2,
   consecutive_successes_to_close: 2,
 }
-const monitor = { ...input, id: 7, enabled: true }
+const monitor = { ...input, id: 7, enabled: true, last_check: null }
 const noContent = () => new Response(null, { status: 204 })
 const failure = (status: number, code: string, message: string) => () =>
   Response.json({ error: { code, message } }, { status })
 const list = (...items: object[]) => () => Response.json({ items, total: items.length })
 
+const worker = (worker_healthy: boolean) => () =>
+  Response.json({ worker_healthy, worker_last_seen_at: '2026-12-25T10:00:00Z' })
+const checked = (outcome: string, http_status: number | null, error_code: string | null) => ({
+  ...monitor,
+  last_check: {
+    checked_at: '2026-12-25T10:00:00Z',
+    outcome,
+    http_status,
+    duration_ms: 42,
+    error_code,
+  },
+})
+
 type Routes = Record<string, () => Response | Promise<Response>>
 
 function renderApp(routes: Routes) {
-  const all: Routes = { 'GET /session': noContent, 'GET /monitors?limit=100': list(), ...routes }
+  const all: Routes = { 'GET /session': noContent, 'GET /monitors?limit=100': list(), 'GET /overview': worker(true), ...routes }
   const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
     const route = `${init.method} ${url.replace('/api/v1', '')}`
     if (!all[route]) throw new Error(`Unexpected request: ${route}`)
@@ -89,7 +102,7 @@ test('creating a monitor sends numbers and shows it in the list', async () => {
   fireEvent.change(screen.getByLabelText('URL'), { target: { value: 'https://example.com' } })
   routes['GET /monitors?limit=100'] = list(monitor)
   fireEvent.click(screen.getByRole('button', { name: 'Save' }))
-  expect(await screen.findByRole('row', { name: /Demo.*Enabled/ })).toBeVisible()
+  expect(await screen.findByRole('row', { name: /Demo.*Waiting for first check/ })).toBeVisible()
   expect(screen.queryByRole('form')).not.toBeInTheDocument()
   expect(sent('POST')).toEqual([['/api/v1/monitors', { ...input, url: 'https://example.com' }]])
 })
@@ -114,6 +127,27 @@ test('a rejected edit keeps the form open with the reason', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Save' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('url: Bad URL.')
   expect(screen.getByRole('form', { name: 'Edit Demo' })).toBeVisible()
+})
+
+test.each([
+  [checked('UP', 200, null), /● Up HTTP 200 in 42 ms/],
+  [checked('DOWN', 500, 'unexpected_status'), /✕ Down HTTP 500 in 42 ms/],
+  [checked('DOWN', null, 'timeout'), /✕ Down No response in time/],
+  [checked('ERROR', null, 'blocked_target'), /! Not checked Private address, not allowed/],
+  [{ ...checked('UP', 200, null), enabled: false }, /Paused HTTP 200/],
+])('shows the result of the last check (%#)', async (item, expected) => {
+  renderApp({ 'GET /monitors?limit=100': list(item) })
+  expect(await screen.findByRole('row', { name: expected })).toBeVisible()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})
+
+test('a stopped worker is announced and states are marked as last known', async () => {
+  renderApp({
+    'GET /monitors?limit=100': list(checked('UP', 200, null)),
+    'GET /overview': worker(false),
+  })
+  expect(await screen.findByRole('alert')).toHaveTextContent(/Checks are not running.*last seen/)
+  expect(await screen.findByRole('row', { name: /Up \(last known\)/ })).toBeVisible()
 })
 
 test('pausing sends only the enabled flag and updates the row', async () => {
