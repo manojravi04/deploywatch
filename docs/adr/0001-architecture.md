@@ -1,7 +1,6 @@
 # ADR 0001: Modular monolith with a separate worker
 
-**Status:** accepted, December 2026. Everything below exists except the
-`incidents` and `notification_events` tables, which are planned for Phase 3.
+**Status:** accepted, December 2026. Everything below is implemented.
 
 ## Context
 
@@ -37,9 +36,9 @@ which is enough at this scale and simpler to test and debug than async sessions.
 Clients branch on `code`; `message` is for people. Lists use `limit` and
 `offset` and return `{"items": [...], "total": 0}`.
 
-**Schema.** The full set of tables will be `monitors`, `check_results`, `incidents`,
-`notification_events` and `worker_heartbeats`, all with timezone-aware UTC
-timestamps. A partial unique index will allow at most one open incident per
+**Schema.** The tables are `monitors`, `check_results`, `incidents`, `alerts` and
+`worker_heartbeats`, all with timezone-aware UTC
+timestamps. A partial unique index allows at most one open incident per
 monitor, so the database enforces that rule even if application code has a bug.
 
 ## Trade-offs

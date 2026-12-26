@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from starlette.middleware.sessions import SessionMiddleware
 
-from app import auth, health, monitors, overview
+from app import auth, health, incidents, monitors, overview
 from app.config import settings
 from app.errors import register_error_handlers
 
@@ -23,4 +23,5 @@ register_error_handlers(app)
 app.include_router(health.router, prefix="/api/v1")
 app.include_router(auth.router, prefix="/api/v1")
 app.include_router(monitors.router, prefix="/api/v1")
+app.include_router(incidents.router, prefix="/api/v1")
 app.include_router(overview.router, prefix="/api/v1")

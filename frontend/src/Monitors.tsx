@@ -1,27 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { api, type Check, type Monitor, type Overview } from './api'
+import { api, REFRESH_MS, type Check, type Monitor, type Overview, type Page } from './api'
+import { describe, localTime } from './format'
 import { MonitorForm } from './MonitorForm'
 import { Button, ErrorMessage } from './ui'
-
-const REFRESH_MS = 5000
-
-const reasons: Record<string, string> = {
-  timeout: 'No response in time',
-  dns_error: 'Host name not found',
-  connection_failed: 'Could not connect',
-  tls_error: 'Certificate or TLS problem',
-  invalid_response: 'Not a valid HTTP response',
-  blocked_target: 'Private address, not allowed',
-}
 
 const outcomes = {
   UP: { text: '● Up', color: 'text-green-800' },
   DOWN: { text: '✕ Down', color: 'text-red-800' },
   ERROR: { text: '! Not checked', color: 'text-amber-800' },
 }
-
-const localTime = (iso: string) => <time dateTime={iso}>{new Date(iso).toLocaleString()}</time>
 
 function State({ monitor, stale }: { monitor: Monitor; stale: boolean }) {
   if (!monitor.enabled) return '❚❚ Paused'
@@ -37,12 +25,12 @@ function State({ monitor, stale }: { monitor: Monitor; stale: boolean }) {
 
 function LastCheck({ check }: { check: Check | null }) {
   if (!check) return '–'
-  const { error_code, http_status, duration_ms, checked_at } = check
   return (
     <>
-      {http_status ? `HTTP ${http_status} in ${duration_ms} ms` : reasons[error_code ?? '']}
+      {describe(check)}
+      {check.http_status !== null && ` in ${check.duration_ms} ms`}
       <br />
-      <span className="text-slate-600">{localTime(checked_at)}</span>
+      <span className="text-slate-600">{localTime(check.checked_at)}</span>
     </>
   )
 }
@@ -53,7 +41,7 @@ export function Monitors() {
   const monitors = useQuery({
     queryKey: ['monitors'],
     // shortcut: shows the first 100 monitors, add paging when someone needs more.
-    queryFn: () => api<{ items: Monitor[]; total: number }>('GET', '/monitors?limit=100'),
+    queryFn: () => api<Page<Monitor>>('GET', '/monitors?limit=100'),
     refetchInterval: REFRESH_MS,
   })
   const { data: overview } = useQuery({

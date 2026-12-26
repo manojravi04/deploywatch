@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { expect, test, vi } from 'vitest'
 import { createQueryClient } from './api'
 import { App } from './App'
+import { duration } from './format'
 
 const input = {
   name: 'Demo',
@@ -33,10 +34,19 @@ const checked = (outcome: string, http_status: number | null, error_code: string
   },
 })
 
+const incident = {
+  id: 3,
+  monitor_name: 'Demo',
+  opened_at: '2026-12-25T10:00:00Z',
+  resolved_at: null as string | null,
+  http_status: 503 as number | null,
+  error_code: 'unexpected_status',
+}
+
 type Routes = Record<string, () => Response | Promise<Response>>
 
 function renderApp(routes: Routes) {
-  const all: Routes = { 'GET /session': noContent, 'GET /monitors?limit=100': list(), 'GET /overview': worker(true), ...routes }
+  const all: Routes = { 'GET /session': noContent, 'GET /monitors?limit=100': list(), 'GET /overview': worker(true), 'GET /incidents?limit=20': list(), 'GET /alerts?limit=100': list(), ...routes }
   const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
     const route = `${init.method} ${url.replace('/api/v1', '')}`
     if (!all[route]) throw new Error(`Unexpected request: ${route}`)
@@ -148,6 +158,42 @@ test('a stopped worker is announced and states are marked as last known', async 
   })
   expect(await screen.findByRole('alert')).toHaveTextContent(/Checks are not running.*last seen/)
   expect(await screen.findByRole('row', { name: /Up \(last known\)/ })).toBeVisible()
+})
+
+test('incidents show their cause and how long they lasted', async () => {
+  renderApp({
+    'GET /incidents?limit=20': list(
+      { ...incident, id: 4, http_status: null, error_code: 'timeout' },
+      { ...incident, resolved_at: '2026-12-25T11:02:05Z' },
+    ),
+  })
+  expect(await screen.findByRole('row', { name: /Open.*No response in time.*Ongoing/ })).toBeVisible()
+  expect(screen.getByRole('row', { name: /Resolved.*HTTP 503.*1 h 2 min/ })).toBeVisible()
+})
+
+test('alerts can be marked as read up to the newest one shown', async () => {
+  const { routes, sent } = renderApp({
+    'GET /alerts?limit=100': list(
+      { id: 9, kind: 'RESOLVED', incident },
+      { id: 8, kind: 'OPENED', incident },
+    ),
+    'POST /alerts/read': noContent,
+  })
+  expect(await screen.findByText('Demo is down: HTTP 503')).toBeVisible()
+  expect(screen.getByText('Demo has recovered')).toBeVisible()
+  routes['GET /alerts?limit=100'] = list()
+  fireEvent.click(screen.getByRole('button', { name: 'Mark as read' }))
+  await waitFor(() => expect(screen.queryByText('Demo has recovered')).not.toBeInTheDocument())
+  expect(sent('POST')).toEqual([['/api/v1/alerts/read', { up_to_id: 9 }]])
+})
+
+test.each([
+  ['2026-12-25T10:00:45Z', '45 s'],
+  ['2026-12-25T10:01:00Z', '1 min 0 s'],
+  ['2026-12-25T11:59:59Z', '1 h 59 min'],
+  ['2026-12-27T13:00:00Z', '2 d 3 h'],
+])('duration until %s is %s', (end, expected) => {
+  expect(duration('2026-12-25T10:00:00Z', end)).toBe(expected)
 })
 
 test('pausing sends only the enabled flag and updates the row', async () => {

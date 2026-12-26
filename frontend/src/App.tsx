@@ -1,5 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, ApiError } from './api'
+import { Alerts } from './Alerts'
+import { Incidents } from './Incidents'
 import { Login } from './Login'
 import { Monitors } from './Monitors'
 import { Button, ErrorMessage } from './ui'
@@ -21,8 +23,7 @@ export function App() {
     mutationFn: () => api('DELETE', '/session'),
     onSuccess: () => {
       client.setQueryData(['session'], false)
-      client.removeQueries({ queryKey: ['monitors'] })
-      client.removeQueries({ queryKey: ['overview'] })
+      client.removeQueries({ predicate: ({ queryKey }) => queryKey[0] !== 'session' })
     },
   })
 
@@ -40,7 +41,13 @@ export function App() {
       {session.isError && <Button onClick={() => session.refetch()}>Try again</Button>}
       {session.isPending && <p role="status">Loading…</p>}
       {session.data === false && <Login />}
-      {session.data && <Monitors />}
+      {session.data && (
+        <>
+          <Alerts />
+          <Monitors />
+          <Incidents />
+        </>
+      )}
     </main>
   )
 }

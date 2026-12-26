@@ -19,7 +19,9 @@ without losing the other's work.
 1. About once a second, the worker records a heartbeat and claims due monitors.
    Claiming also schedules each monitor's next check, in the same transaction.
 2. It sends the requests at the same time, outside any transaction.
-3. It stores each result and updates the monitor's last check time together.
+3. In one transaction it stores the result, updates the monitor's last check
+   time and, if the thresholds are reached, opens or resolves an incident and
+   records an alert.
 
 A claimed monitor is not due again until its interval has passed, and the
 longest timeout is shorter than the shortest interval. Checks of one monitor
@@ -49,3 +51,4 @@ without a matching migration.
 
 - [ADR 0001: architecture](adr/0001-architecture.md)
 - [ADR 0002: login and deletion](adr/0002-login-and-deletion.md)
+- [ADR 0003: incidents and alerts](adr/0003-incidents-and-alerts.md)
