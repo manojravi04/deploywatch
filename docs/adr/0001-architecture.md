@@ -1,8 +1,7 @@
 # ADR 0001: Modular monolith with a separate worker
 
-**Status:** accepted, December 2026. The API, the UI
-and the `monitors` table exist so far. The worker and the other tables below are
-design decisions for later phases.
+**Status:** accepted, December 2026. Everything below exists except the
+`incidents` and `notification_events` tables, which are planned for Phase 3.
 
 ## Context
 

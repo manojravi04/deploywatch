@@ -1,5 +1,10 @@
 name: deploywatch
 
+x-backend-environment: &backend-environment
+  DATABASE_URL: postgresql+psycopg://deploywatch:${POSTGRES_PASSWORD}@db:5432/deploywatch
+  ADMIN_PASSWORD: ${ADMIN_PASSWORD:?copy .env.example to .env}
+  SESSION_SECRET: ${SESSION_SECRET:?copy .env.example to .env}
+
 services:
   db:
     image: postgres:18.7
@@ -17,10 +22,7 @@ services:
 
   api:
     build: ./backend
-    environment:
-      DATABASE_URL: postgresql+psycopg://deploywatch:${POSTGRES_PASSWORD}@db:5432/deploywatch
-      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?copy .env.example to .env}
-      SESSION_SECRET: ${SESSION_SECRET:?copy .env.example to .env}
+    environment: *backend-environment
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:
@@ -38,6 +40,38 @@ services:
           path: ./backend
           target: /app
           ignore: [.venv/]
+
+  worker:
+    build: ./backend
+    command: python -m app.worker
+    hostname: worker
+    environment:
+      <<: *backend-environment
+      # Private addresses are blocked, except for the demo service.
+      ALLOWED_PRIVATE_HOSTS: '["demo"]'
+    depends_on:
+      # The API applies migrations before it becomes healthy.
+      api:
+        condition: service_healthy
+    restart: on-failure
+    # Longer than the longest check, so running checks can finish on shutdown.
+    stop_grace_period: 30s
+    develop:
+      watch:
+        - action: rebuild
+          path: ./backend/uv.lock
+        - action: sync+restart
+          path: ./backend/app
+          target: /app/app
+
+  demo:
+    image: python:3.14-slim
+    command: python -u /demo/target.py
+    init: true
+    volumes:
+      - ./demo:/demo:ro
+    ports:
+      - "127.0.0.1:9000:9000"
 
   web:
     build: ./frontend

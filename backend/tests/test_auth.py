@@ -13,6 +13,8 @@ from app.config import settings
         ("GET", "/monitors/1"),
         ("PATCH", "/monitors/1"),
         ("DELETE", "/monitors/1"),
+        ("GET", "/monitors/1/checks"),
+        ("GET", "/overview"),
     ],
 )
 def test_login_required(anonymous: TestClient, method: str, path: str) -> None:

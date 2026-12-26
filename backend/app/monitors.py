@@ -1,7 +1,7 @@
-from datetime import datetime
-from typing import Annotated, Any, Self
+from datetime import datetime, timedelta
+from typing import Annotated, Any, Literal, Self
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from fastapi.exceptions import RequestValidationError
 from psycopg.errors import UniqueViolation
 from pydantic import (
@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 from app.auth import require_admin
 from app.db import SessionDep
 from app.errors import ErrorResponse
-from app.models import Monitor
+from app.models import CheckResult, Monitor
 
 router = APIRouter(
     prefix="/monitors",
@@ -92,6 +92,21 @@ class MonitorUpdate(BaseModel):
     consecutive_successes_to_close: Threshold | None = None
 
 
+class CheckOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    checked_at: datetime
+    outcome: Literal["UP", "DOWN", "ERROR"]
+    http_status: int | None
+    duration_ms: int
+    error_code: str | None
+
+
+class CheckPage(BaseModel):
+    items: list[CheckOut]
+    total: int
+
+
 class MonitorOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -107,6 +122,8 @@ class MonitorOut(BaseModel):
     consecutive_successes_to_close: int
     created_at: datetime
     updated_at: datetime
+    next_check_at: datetime
+    last_check: CheckOut | None
 
 
 class MonitorPage(BaseModel):
@@ -115,16 +132,20 @@ class MonitorPage(BaseModel):
 
 
 def _find(
-    monitor_id: Annotated[int, Path(ge=1, le=POSTGRES_INT_MAX)], session: SessionDep
+    monitor_id: Annotated[int, Path(ge=1, le=POSTGRES_INT_MAX)],
+    request: Request,
+    session: SessionDep,
 ) -> Monitor:
-    # Locked until commit, so two simultaneous edits cannot combine into an invalid monitor.
-    monitor = session.get(Monitor, monitor_id, with_for_update=True)
+    # Writes lock the row, so two simultaneous edits cannot combine into an invalid monitor.
+    monitor = session.get(Monitor, monitor_id, with_for_update=request.method != "GET")
     if monitor is None:
         raise HTTPException(404, {"code": "monitor_not_found", "message": "No such monitor."})
     return monitor
 
 
 MonitorDep = Annotated[Monitor, Depends(_find)]
+Limit = Annotated[int, Query(ge=1, le=100)]
+Offset = Annotated[int, Query(ge=0, le=POSTGRES_INT_MAX)]
 
 
 def _commit(session: Session) -> None:
@@ -139,11 +160,7 @@ def _commit(session: Session) -> None:
 
 
 @router.get("", response_model=MonitorPage)
-def list_monitors(
-    session: SessionDep,
-    limit: Annotated[int, Query(ge=1, le=100)] = 50,
-    offset: Annotated[int, Query(ge=0, le=POSTGRES_INT_MAX)] = 0,
-) -> dict[str, Any]:
+def list_monitors(session: SessionDep, limit: Limit = 50, offset: Offset = 0) -> dict[str, Any]:
     items = session.scalars(select(Monitor).order_by(Monitor.id).limit(limit).offset(offset))
     total = session.scalar(select(func.count()).select_from(Monitor))
     return {"items": items.all(), "total": total}
@@ -164,6 +181,21 @@ def get_monitor(monitor: MonitorDep) -> Monitor:
     return monitor
 
 
+@router.get(
+    "/{monitor_id}/checks", response_model=CheckPage, responses={404: {"model": ErrorResponse}}
+)
+def list_checks(
+    monitor: MonitorDep, session: SessionDep, limit: Limit = 50, offset: Offset = 0
+) -> dict[str, Any]:
+    """Newest first."""
+    checks = select(CheckResult).where(CheckResult.monitor_id == monitor.id)
+    items = session.scalars(
+        checks.order_by(CheckResult.checked_at.desc()).limit(limit).offset(offset)
+    )
+    total = session.scalar(select(func.count()).select_from(checks.subquery()))
+    return {"items": items.all(), "total": total}
+
+
 @router.patch(
     "/{monitor_id}",
     response_model=MonitorOut,
@@ -178,6 +210,10 @@ def update_monitor(body: MonitorUpdate, monitor: MonitorDep, session: SessionDep
         )
     except ValidationError as exc:
         raise RequestValidationError(exc.errors()) from exc
+    # Apply a new interval to the check already scheduled. Counting from the previous check, rather
+    # than from now, keeps repeated edits from causing overlapping checks.
+    monitor.next_check_at += timedelta(seconds=merged.interval_seconds - monitor.interval_seconds)
+    monitor.updated_at = func.now()
     for field, value in merged.model_dump(mode="json").items():
         setattr(monitor, field, value)
     _commit(session)
@@ -186,6 +222,6 @@ def update_monitor(body: MonitorUpdate, monitor: MonitorDep, session: SessionDep
 
 @router.delete("/{monitor_id}", status_code=204, responses={404: {"model": ErrorResponse}})
 def delete_monitor(monitor: MonitorDep, session: SessionDep) -> None:
-    """Deletes permanently. Pause the monitor instead to keep it."""
+    """Deletes permanently, including all check results. Pause the monitor instead to keep it."""
     session.delete(monitor)
     session.commit()

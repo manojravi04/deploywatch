@@ -42,7 +42,7 @@ def anonymous(engine: Engine) -> Iterator[TestClient]:
     yield TestClient(app)
     app.dependency_overrides.clear()
     with engine.begin() as connection:
-        connection.execute(text("TRUNCATE monitors RESTART IDENTITY"))
+        connection.execute(text("TRUNCATE monitors, worker_heartbeats RESTART IDENTITY CASCADE"))
 
 
 @pytest.fixture
